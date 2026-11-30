@@ -146,10 +146,11 @@ function serializeUserMessage(
 
 /**
  * Text used when the provider contract requires a final user turn and the DSH
- * history has none (a trailing assistant message, a trailing tool call with no
- * result, or an otherwise empty conversation). Anthropic-backed models reject
- * assistant prefill; a short continuation prompt keeps the request valid and
- * asks the model to pick up where the history left off.
+ * history has none. Two contracts need it: Anthropic-backed models reject a
+ * trailing assistant turn (prefill), and GPT models on this relay answer a bare
+ * tool-result continuation with an empty completion. A short continuation
+ * prompt keeps the request valid and asks the model to pick up where the
+ * history left off.
  */
 const CONTINUE_TEXT = 'Continue.'
 
@@ -201,6 +202,25 @@ function endsWithAssistant(input: readonly ResponsesInputItem[]): boolean {
   return last.role === 'assistant'
 }
 
+/** Whether the final input item is a tool result still waiting for the model's next move. */
+function endsWithToolOutput(input: readonly ResponsesInputItem[]): boolean {
+  const last = input[input.length - 1]
+  return last !== undefined && 'type' in last && last.type === 'function_call_output'
+}
+
+/**
+ * Whether the model is relayed to a GPT backend.
+ *
+ * The GPT family is the family this relay answers with an empty completion when
+ * the history ends in a bare tool result, so the continuation guard is scoped to
+ * it rather than applied to every vendor's tool loop.
+ * @param model - DSH model id of this request.
+ * @returns true for a `gpt-…` model id.
+ */
+function isGptFamily(model: string): boolean {
+  return /^gpt-/iu.test(model)
+}
+
 /**
  * Serialize one DSH request into Mojie's Responses request body.
  * @param options - assembled model request.
@@ -242,6 +262,14 @@ export function serializeRequest(
   // bare empty-string input the Responses API accepts syntactically but these
   // models do not accept semantically.
   if (input.length === 0 || endsWithAssistant(input)) {
+    input.push({ role: 'user', content: [{ type: 'input_text', text: CONTINUE_TEXT }] })
+  }
+  // The DSH tool loop always calls the model with the tool result as the last
+  // item. GPT models on this relay answer exactly that shape with a "completed"
+  // response carrying no text and no tool call, which the translator reports as
+  // EMPTY_RESPONSE; one trailing user turn restores the answer. Other vendors
+  // read the same history correctly, so the guard stays GPT-only.
+  if (endsWithToolOutput(input) && isGptFamily(options.model)) {
     input.push({ role: 'user', content: [{ type: 'input_text', text: CONTINUE_TEXT }] })
   }
   return {

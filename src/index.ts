@@ -10,7 +10,7 @@ import { MojieAdapter } from './adapter.js'
 import { assertUsableApiKey } from './core/credential.js'
 import { registerImageCommand } from './commands/image.js'
 import {
-  Config, normalizeConfig, plainOptions, type Config as PluginConfig, type ResolvedConfig,
+  Config, normalizeConfig, plainOptions, resolveConfig, type Config as PluginConfig, type ResolvedConfig,
 } from './config.js'
 import { discoverDraftModels } from './discovery.js'
 import { MEDIA_MODELS_DISCOVERY_API, MojieMediaClient } from './media/client.js'
@@ -136,13 +136,27 @@ export async function resolveCredential(ctx: Context, ref: string): Promise<stri
 }
 
 /**
+ * Log sink for repaired image budgets, bound to one plugin context.
+ *
+ * `resolveConfig` already swallows sink failures; this keeps the call sites
+ * short and the logger access in one place.
+ * @param ctx - plugin context owning the logger.
+ * @returns a reporter for one repaired budget value.
+ */
+function budgetReporter(ctx: Context): (message: string) => void {
+  return (message) => {
+    ctx.logger.warn(message)
+  }
+}
+
+/**
  * Build the Mojie adapter from validated plugin configuration.
  * @param config - parsed volatile plugin configuration.
  * @param ctx - plugin context used to resolve optional host services.
  * @returns the adapter serving the Mojie route.
  */
 export function createAdapter(config: PluginConfig, ctx: Context): LlmAdapter {
-  const readConfig = (): ResolvedConfig => normalizeConfig(plainOptions(config))
+  const readConfig = (): ResolvedConfig => resolveConfig(config, budgetReporter(ctx))
   return new MojieAdapter({
     config: readConfig,
     resolveApiKey: (ref) => resolveCredential(ctx, ref),
@@ -170,7 +184,7 @@ export function createAdapter(config: PluginConfig, ctx: Context): LlmAdapter {
  */
 export function apply(ctx: Context, config: PluginConfig): void {
   const initial = plainOptions(config)
-  const readConfig = (): ResolvedConfig => normalizeConfig(plainOptions(config))
+  const readConfig = (): ResolvedConfig => resolveConfig(config, budgetReporter(ctx))
   // The blacklist is read through the live Config on every listing, so a
   // profile-patch edit (which HMR reloads) or a settings write applies without
   // remounting the plugin.

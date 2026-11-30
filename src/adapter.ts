@@ -16,12 +16,23 @@ import type { AttachmentStore, ImageAttachmentRef, RequestImageAttachment } from
 import { requestImageDimensions } from '@deepseek-ai/dsh-attachment'
 import { fetchModelListing, type MojieDiscoveredModel } from './discovery.js'
 import { mergeCatalog, mergeResolvedModelInfo } from './catalog.js'
-import { responsesURL, type ResolvedConfig } from './config.js'
+import {
+  coerceImageBudget,
+  DEFAULT_REQUEST_IMAGE_MAX_BYTES,
+  DEFAULT_REQUEST_IMAGE_PIXEL_BUDGET,
+  responsesURL,
+  type ResolvedConfig,
+} from './config.js'
 import { serializeRequest } from './serialize.js'
 import { streamResponses } from './core/stream.js'
 
 /** How long one `/v1/models` listing answers advisory model metadata. */
 const CATALOG_TTL_MS = 10 * 60_000
+
+/** Whether the attachment seam refused the request target itself. */
+function isInvalidRequestTarget(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'INVALID_ATTACHMENT_REF'
+}
 
 interface CatalogCache {
   readonly key: string
@@ -138,10 +149,59 @@ export class MojieAdapter extends LlmAdapter {
     return this.imageTarget(this.dependencies.config(), image)
   }
 
+  /**
+   * The request target handed to the attachment seam.
+   *
+   * The seam accepts only a positive safe integer, so both budgets go through
+   * the same repair the configuration resolver applies. This is a second line of
+   * defense: it covers a snapshot built outside the resolver (a hand-written
+   * mount or a test) and keeps the public `imageRequestTarget()` consumer (CUA
+   * screenshots) on the same numbers as a chat request.
+   */
   private imageTarget(config: ResolvedConfig, image: ImageAttachmentRef) {
+    const pixelBudget = coerceImageBudget('requestImagePixelBudget', config.requestImagePixelBudget).value
     return {
-      ...requestImageDimensions(image.width, image.height, config.requestImagePixelBudget),
-      maxBytes: config.requestImageMaxBytes,
+      ...requestImageDimensions(image.width, image.height, pixelBudget),
+      maxBytes: coerceImageBudget('requestImageMaxBytes', config.requestImageMaxBytes).value,
+    }
+  }
+
+  /** The target the shipped defaults declare; the retry below never reads configuration. */
+  private defaultImageTarget(image: ImageAttachmentRef) {
+    return {
+      ...requestImageDimensions(image.width, image.height, DEFAULT_REQUEST_IMAGE_PIXEL_BUDGET),
+      maxBytes: DEFAULT_REQUEST_IMAGE_MAX_BYTES,
+    }
+  }
+
+  /**
+   * Derive one request image, retrying once with the shipped defaults.
+   *
+   * The budgets are already repaired, so this retry only covers a host that
+   * refuses a target for a reason the plugin cannot see — a stricter bound in a
+   * newer attachment seam, for example. It is silent and bounded: only the
+   * seam's invalid-target code, only one retry, and a second failure propagates.
+   * When the route already uses the defaults the retry would repeat the same
+   * target, so the original failure is raised instead of calling again.
+   */
+  private async readRequestImage(
+    attachments: AttachmentStore,
+    config: ResolvedConfig,
+    ref: ImageAttachmentRef,
+    signal: AbortSignal,
+  ): Promise<RequestImageAttachment> {
+    const target = this.imageTarget(config, ref)
+    try {
+      return await attachments.readImageRequest(ref, target, signal)
+    } catch (error) {
+      if (!isInvalidRequestTarget(error)) throw error
+      const fallback = this.defaultImageTarget(ref)
+      if (fallback.width === target.width
+        && fallback.height === target.height
+        && fallback.maxBytes === target.maxBytes) {
+        throw error
+      }
+      return await attachments.readImageRequest(ref, fallback, signal)
     }
   }
 
@@ -211,11 +271,14 @@ export class MojieAdapter extends LlmAdapter {
     }
     const versions = new Map<string, RequestImageAttachment>()
     for (const ref of refs.values()) {
-      versions.set(ref.attachmentId, await attachments.readImageRequest(ref, this.imageTarget(config, ref), signal))
+      versions.set(ref.attachmentId, await this.readRequestImage(attachments, config, ref, signal))
     }
+    // The aggregate budget is repaired too: a `NaN` here would compare false
+    // and let an oversized request reach the provider with nothing offloaded.
+    const aggregateBudget = coerceImageBudget('maxRequestImageBytes', config.maxRequestImageBytes).value
     const offloadImages = requiredImageOffload(
       options.messages,
-      { representation: 'base64', maxBytes: config.maxRequestImageBytes },
+      { representation: 'base64', maxBytes: aggregateBudget },
       block => {
         const version = versions.get(block.attachment.attachmentId)
         if (version === undefined) return 0
@@ -224,7 +287,7 @@ export class MojieAdapter extends LlmAdapter {
     )
     if (offloadImages > 0) {
       throw new LlmError(
-        `Mojie request images exceed the ${config.maxRequestImageBytes}-byte base64 budget; ${offloadImages} more oldest occurrence(s) must be offloaded.`,
+        `Mojie request images exceed the ${aggregateBudget}-byte base64 budget; ${offloadImages} more oldest occurrence(s) must be offloaded.`,
         'IMAGE_OFFLOAD_REQUIRED',
         { offloadImages },
       )

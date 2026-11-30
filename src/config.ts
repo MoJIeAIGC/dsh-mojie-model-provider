@@ -181,6 +181,143 @@ export function plainOptions(config: Config): ResolvedConfig {
   ])) as unknown as ResolvedConfig
 }
 
+/** Shipped encoded-byte target for one derived request image. */
+export const DEFAULT_REQUEST_IMAGE_MAX_BYTES = 2 * 1024 * 1024
+
+/** Shipped total-pixel budget for one derived request image. */
+export const DEFAULT_REQUEST_IMAGE_PIXEL_BUDGET = 1024 * 1024
+
+/** Shipped aggregate base64 image budget for one request. */
+export const DEFAULT_MAX_REQUEST_IMAGE_BYTES = 20 * 1024 * 1024
+
+/** Smallest rounded budget still treated as an intentional deployment choice. */
+const MINIMUM_IMAGE_BUDGET = 1024
+
+/**
+ * Everything a budget may spell: optional sign, digits, one decimal point, an
+ * exponent, and surrounding spaces.
+ */
+const NUMERIC_BUDGET_TEXT = /^\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?\s*$/u
+
+/**
+ * Any letter apart from the exponent marker, any unit suffix, digit separator,
+ * comma or placeholder fragment that must never reach a budget.
+ */
+const ILLEGAL_BUDGET_CHARS = /[^\d\s.eE+-]/u
+
+/**
+ * Read one budget written as text.
+ *
+ * Only a complete numeric spelling is adopted. Letters and symbols are rejected
+ * outright instead of stripped: stripping would turn `4MiB` into `4` and
+ * silently discard the operator's intent, while a quoted number (`"2097152"`,
+ * which YAML and generated patches produce easily) has exactly one reading.
+ * @param value - configured value, possibly text.
+ * @returns the number, or undefined when the text is not a complete number.
+ */
+export function numericText(value: unknown): number | undefined {
+  if (typeof value !== 'string') return undefined
+  const text = value.trim()
+  if (text.length === 0) return undefined
+  if (ILLEGAL_BUDGET_CHARS.test(text)) return undefined
+  if (!NUMERIC_BUDGET_TEXT.test(text)) return undefined
+  const parsed = Number(text)
+  return Number.isFinite(parsed) ? parsed : undefined
+}
+
+/** Fallback and floor for one budget that crosses into the attachment seam. */
+interface ImageBudgetSpec {
+  /** Value used when the configured one cannot serve as a byte/pixel budget. */
+  readonly fallback: number
+  /** Smallest rounded value still worth honoring. */
+  readonly minimum: number
+}
+
+const IMAGE_BUDGETS = {
+  requestImageMaxBytes: { fallback: DEFAULT_REQUEST_IMAGE_MAX_BYTES, minimum: MINIMUM_IMAGE_BUDGET },
+  requestImagePixelBudget: { fallback: DEFAULT_REQUEST_IMAGE_PIXEL_BUDGET, minimum: MINIMUM_IMAGE_BUDGET },
+  maxRequestImageBytes: { fallback: DEFAULT_MAX_REQUEST_IMAGE_BYTES, minimum: MINIMUM_IMAGE_BUDGET },
+} as const
+
+/** One of the three image budgets the plugin hands to the attachment seam. */
+export type ImageBudgetField = keyof typeof IMAGE_BUDGETS
+
+/** A configured budget that had to be repaired before it reached the seam. */
+export interface ImageBudgetRepair {
+  readonly field: ImageBudgetField
+  readonly configured: unknown
+  readonly used: number
+}
+
+/**
+ * Repair one image budget for the attachment seam.
+ *
+ * The seam validates a request target with
+ * `Number.isSafeInteger(value) && value > 0`, so a fractional, missing or
+ * out-of-range budget would otherwise fail mid-turn, at the first image, with
+ * a message that names neither the plugin nor the field. These fields have no
+ * settings surface, so a bad value is repaired instead of blocking the user:
+ * a positive safe integer (or its complete numeric text spelling) is used
+ * verbatim, a fractional value is rounded down when the result is still a
+ * plausible budget, and anything else falls back to the shipped default. Every
+ * repair is reported by {@link reportImageBudgetRepairs}, which keeps a mistake
+ * diagnosable.
+ * @param field - budget being resolved.
+ * @param value - configured value, possibly written by an older profile or a tool.
+ * @returns the usable budget plus a repair record when one was needed.
+ */
+export function coerceImageBudget(
+  field: ImageBudgetField,
+  value: unknown,
+): { value: number; repair?: ImageBudgetRepair } {
+  const spec = IMAGE_BUDGETS[field]
+  const numeric = numericText(value) ?? value
+  if (typeof numeric === 'number' && Number.isSafeInteger(numeric) && numeric > 0) return { value: numeric }
+  if (typeof numeric === 'number' && Number.isFinite(numeric)) {
+    const rounded = Math.floor(numeric)
+    if (Number.isSafeInteger(rounded) && rounded >= spec.minimum) {
+      return { value: rounded, repair: { field, configured: value, used: rounded } }
+    }
+  }
+  return { value: spec.fallback, repair: { field, configured: value, used: spec.fallback } }
+}
+
+/**
+ * Every distinct repaired budget reported so far.
+ *
+ * The resolver runs once per request and once per prepared image, so an
+ * unrepaired profile would otherwise repeat the same line endlessly. Keying on
+ * the configured value keeps one line per mistake and reports a new line only
+ * when the value changes.
+ */
+const reportedBudgets = new Set<string>()
+
+/**
+ * Report each distinct image budget the resolver had to repair.
+ * @param report - log sink, typically `ctx.logger.warn`.
+ * @param raw - plain configuration before repair.
+ */
+export function reportImageBudgetRepairs(
+  report: (message: string) => void,
+  raw: Pick<ResolvedConfig, ImageBudgetField>,
+): void {
+  for (const field of Object.keys(IMAGE_BUDGETS) as ImageBudgetField[]) {
+    const repair = coerceImageBudget(field, raw[field]).repair
+    if (repair === undefined) continue
+    // Quote text values so `"2097152.5"` cannot be mistaken for a number.
+    const shown = typeof repair.configured === 'string'
+      ? JSON.stringify(repair.configured)
+      : String(repair.configured)
+    const key = `${field}:${shown}`
+    if (reportedBudgets.has(key)) continue
+    reportedBudgets.add(key)
+    report(
+      `mojie ${field}=${shown} is not a usable positive integer budget; using ${repair.used}.`
+      + ` Fix the profile value or remove the field to restore the default.`,
+    )
+  }
+}
+
 const modalitySchema = z.union(['text', 'image'])
 
 const reasoningEffortSchema = z.string()
@@ -197,6 +334,20 @@ const modelSchema: z<MojieModelConfig> = z.object({
   reasoning: z.union(['auto', 'off']),
   systemPromptUpdate: z.union(['in-history']),
 })
+
+/**
+ * One request-image budget: a number, or its complete numeric text spelling
+ * (`"2097152"`), which hand-written and generated patches produce easily.
+ *
+ * Letters and symbols stay rejected here — a unit suffix such as `2MiB` or a
+ * placeholder such as `${MAX}` fails at load instead of being silently misread.
+ * @param fallback - shipped default used when the field is absent.
+ * @returns the schema for one budget field.
+ */
+const imageBudget = (fallback: number) => z
+  .union([z.number(), z.string().pattern(NUMERIC_BUDGET_TEXT)])
+  .default(fallback)
+  .volatile()
 
 /**
  * Schemastery configuration schema used by the plugin entry.
@@ -220,9 +371,16 @@ export const Config = z.object({
   streamIdleTimeoutMs: z.number().min(1).default(90_000).volatile(),
   // Operational backstop only: 0 disables it. Do not use as a liveness judge.
   requestTimeoutMs: z.number().min(0).default(0).volatile(),
-  maxRequestImageBytes: z.number().min(1).default(20 * 1024 * 1024).volatile(),
-  requestImagePixelBudget: z.number().min(1).default(1024 * 1024).volatile(),
-  requestImageMaxBytes: z.number().min(1).default(2 * 1024 * 1024).volatile(),
+  // Image budgets are repaired, never rejected while they are numbers: a refused
+  // value would fail the whole plugin row (text requests included). Numeric text
+  // is accepted, but letters and symbols still fail at load because a unit
+  // cannot be inferred.
+  // Request-wide base64 image budget in bytes: positive safe integer, default 20971520 (20 MiB); letters and units rejected.
+  maxRequestImageBytes: imageBudget(DEFAULT_MAX_REQUEST_IMAGE_BYTES),
+  // Per-image total-pixel budget: positive safe integer, default 1048576 (1024×1024); letters and units rejected.
+  requestImagePixelBudget: imageBudget(DEFAULT_REQUEST_IMAGE_PIXEL_BUDGET),
+  // Per-image encoded-byte target: positive safe integer, default 2097152 (2 MiB); letters and units rejected.
+  requestImageMaxBytes: imageBudget(DEFAULT_REQUEST_IMAGE_MAX_BYTES),
   // Native image generation (`POST /v1/media`). The tools are registered only
   // while `ctx.tools` is mounted, and results are saved into attachments when
   // a durable store exists so the picture renders like a native one.
@@ -262,12 +420,40 @@ export function normalizeConfig(config: ResolvedConfig): ResolvedConfig {
     apiKeyEnv,
     models,
     imageDefaultModel,
+    // These three cross into DSH's request-image seam, which accepts only a
+    // positive safe integer. Repair instead of rejecting, so a value written by
+    // an older profile can never fail a turn at the first attached image.
+    requestImageMaxBytes: coerceImageBudget('requestImageMaxBytes', config.requestImageMaxBytes).value,
+    requestImagePixelBudget: coerceImageBudget('requestImagePixelBudget', config.requestImagePixelBudget).value,
+    maxRequestImageBytes: coerceImageBudget('maxRequestImageBytes', config.maxRequestImageBytes).value,
     // Store the canonical form so every listing compares the same way; the
     // Models card never renders this field, so the exact spelling is irrelevant.
     imageModelBlocklist: normalizeImageModelBlocklist(config.imageModelBlocklist ?? DEFAULT_IMAGE_MODEL_BLOCKLIST),
     imageDefaultResolution: config.imageDefaultResolution.trim(),
     imageDefaultAspectRatio: config.imageDefaultAspectRatio.trim(),
   }
+}
+
+/**
+ * Resolve the live configuration for one request operation.
+ *
+ * Repairs the three attachment budgets — reporting each distinct bad value once
+ * — then returns the fully defaulted configuration. Reporting is diagnostic
+ * only, so a log-sink failure never fails a request.
+ * @param config - parsed volatile plugin configuration.
+ * @param report - optional sink for repaired budget values.
+ * @returns normalized configuration for the request.
+ */
+export function resolveConfig(config: Config, report?: (message: string) => void): ResolvedConfig {
+  const raw = plainOptions(config)
+  if (report !== undefined) {
+    try {
+      reportImageBudgetRepairs(report, raw)
+    } catch {
+      // A diagnostic must never fail a request.
+    }
+  }
+  return normalizeConfig(raw)
 }
 
 /**
