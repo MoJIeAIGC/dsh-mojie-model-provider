@@ -11,7 +11,7 @@
   <a href="https://www.douyin.com/user/MS4wLjABAAAA3JbjlCqKd8WXklSYmO64wxWeMBg4efViyTg8Gz6VZdI">抖音</a>
 </p>
 
-由 MojieAI 开发的 deepseek-harness 插件：把 Mojie（mojieaigc.com）的模型接入 DSH，填入 API Key 后 GPT / Claude / Gemini / Qwen / 豆包 / Kimi / Grok / GLM 等模型直接出现在模型下拉里，并提供原生生图（图片生成与编辑）能力与账户余额查询（`/mojie`）。
+由 MojieAI 开发的 deepseek-harness 插件：把 Mojie（mojieaigc.com）的模型接入 DSH，填入 API Key 后 GPT / Claude / Gemini / Qwen / 豆包 / Kimi / Grok / GLM 等模型直接出现在模型下拉里，并提供原生生图（图片生成与编辑）能力与账户余额查询（`/mojie` 命令、`mojie_account` 工具、设置页的「Mojie 余额」栏）。
 
 | 用一个 Key，聊全球主流模型                                                          | 一句话，让 AI 出图                                           | 像原生模型一样用            |
 | :----------------------------------------------------------------------- | :---------------------------------------------------- | :------------------ |
@@ -69,7 +69,7 @@ dsh --version
 打开终端（PowerShell / Terminal）：
 
 ```sh
-dsh plugin --profile desktop add https://github.com/MoJIeAIGC/dsh-mojie-model-provider/releases/download/v0.3.5/mojieai-dsh-mojie-model-provider-0.3.5.tgz
+dsh plugin --profile desktop add https://github.com/MoJIeAIGC/dsh-mojie-model-provider/releases/download/v0.3.6/mojieai-dsh-mojie-model-provider-0.3.6.tgz
 ```
 
 #### 装完必须重启一次
@@ -154,19 +154,38 @@ dsh plugin --profile desktop add https://github.com/MoJIeAIGC/dsh-mojie-model-pr
 
 ## 查看余额与账号
 
-主站新增了账户接口 `GET https://mojieaigc.com/v1/management`，插件把它接到两个入口上，**都是只读的：不创建生成任务，也不改动任何设置**。
+主站新增了账户接口 `GET https://mojieaigc.com/v1/management`，插件把它接到四个入口上，**都是只读的：不创建生成任务，也不改动任何设置**。
 
 | 入口 | 用法 | 说明 |
 | :-- | :-- | :-- |
 | `/mojie` | 直接输入 `/mojie`（`/mojie help` 看帮助） | 不经过模型，直接把余额和账号打印到对话里 |
 | `mojie_account` 工具 | 直接问 AI「我余额还有多少」 | AI 自己调用，回答里带主站返回的余额原文 |
+| 设置 → **Mojie 余额** | 打开「设置」，在「账号与余额」下面一栏 | 页面上一张卡片：余额、账号名、刷新、充值与明细链接 |
+| 设置 → 模型 → Mojie 卡片 | 保存过 API Key 后自动出现 | 一行「账户余额 2645.35 · 刷新」，改完 Key 不用离开设置页 |
 
 余额就是主站返回的那串数字（例如 `2645.35`），插件按原样展示，不四舍五入、也不替你换算单位；充值与消费明细请到 [mojieaigc.com](https://www.mojieaigc.com)。
 
+> \[!NOTE]
+> 「设置 → 账号与余额」是 DSH 官方页面，插件不能往里塞内容（那是官方插件独占的一整块），所以余额做成了紧挨着它的独立一栏 **Mojie 余额**，位置就在「账号与余额」下方、「通用」上方。
+
 > \[!TIP]
-> 遇到 402（余额不足）时，先用 `/mojie` 确认一下再充值——聊天和画图扣的是同一份余额。
+> 遇到 402（余额不足）时，先用 `/mojie` 或「设置 → Mojie 余额」确认一下再充值——聊天和画图扣的是同一份余额。
 
 `mojie_account` 与画图工具互相独立：即使把 `imageTools` 关掉，余额查询照常可用。账户接口的原始字段也通过 `ctx.mojie.account()` 与 `MojieManagementClient` 暴露给其他插件和脚本。
+
+### 设置页里的余额是怎么读到的
+
+设置页在浏览器里，API Key 只存在 Host 上，所以插件在 DSH 的 Web 服务上注册了一条同源只读路由 `GET /mojie-account`：
+
+- 浏览器用页面自己的会话 Cookie 请求，Host 侧先经 Connection 服务做准入，只允许本机 owner；
+- Host 用保存的 Key 去主站查 `/v1/management`，把 **余额、账号名** 回给页面，**不返回 Key，也不返回手机号**；
+- 没有 Key、Key 被拒、连不上主站时，页面显示对应的一句话（例如「还没有可用的 API Key：到「设置 → 模型 → Mojie」保存一个。」）并提供重试，而不是编一个 0 余额。
+
+> \[!IMPORTANT]
+> 这条路由由插件自己注册在 DSH 的 Web 服务上，不额外开端口、不转发 Key：它和 `@mojieai/dsh-selfmedia` 用的是同一套机制（Connection 准入 + 同源请求）。
+
+> \[!WARNING]
+> 更新插件后请**重启 DSH**：设置页的前端 bundle 会随页面刷新立刻变新，但 Host 侧的这条路由只有启动/重载插件条目时才会注册。只刷新页面会出现「前端是新的、Host 还是旧的」，页面即提示「当前运行的 Host 还没有余额接口：更新插件后需要重启 DSH 再试」。
 
 ***
 
@@ -289,6 +308,13 @@ dsh plugin --profile desktop remove "@mojieai/dsh-mojie-model-provider"
 ```
 
 然后重启 DSH。已生成的原图仍在各会话的工作目录里，不会被删掉。
+
+</details>
+
+<details>
+<summary><b>设置里提示「当前运行的 Host 还没有余额接口」？</b></summary>
+
+插件更新后，设置页的前端会立刻变新（刷新页面即可），但**正在运行的 Host 仍是旧版本**：`/mojie-account` 这条路由只在 Host 启动或重载插件条目时注册。重启一次 DSH（或在插件页重载该插件）后再打开「设置 → Mojie 余额」即可。
 
 </details>
 

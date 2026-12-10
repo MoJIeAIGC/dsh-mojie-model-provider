@@ -115,6 +115,23 @@ select.mjz-input{cursor:pointer;padding-right:32px;appearance:none;background-im
 .mjz-updateToastActions{display:flex;justify-content:flex-end;gap:8px}
 .mjz-updateSteps{display:flex;flex-direction:column;gap:8px;margin:0;padding-left:18px;color:var(--dsw-alias-label-secondary,inherit);font-size:13px;line-height:20px}
 .mjz-updateCommand{display:block;margin-top:6px;padding:8px 10px;border-radius:var(--dsw-radius-md,6px);background:var(--dsw-alias-bg-layer-2,rgba(127,127,127,.1));color:var(--dsw-alias-label-primary,inherit);font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regular,Menlo,monospace);font-size:12px;line-height:18px;word-break:break-all}
+.mjz-balance{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;padding:8px 10px;border:.5px solid var(--dsw-alias-border-l3,rgba(127,127,127,.35));border-radius:var(--dsw-radius-md,6px);background:var(--dsw-alias-bg-layer-1,rgba(127,127,127,.06));color:var(--dsw-alias-label-secondary,inherit);font-size:12px;line-height:18px}
+.mjz-balanceValue{color:var(--dsw-alias-label-primary,inherit);font-size:15px;font-weight:500;line-height:22px}
+.mjz-balanceError{color:var(--dsw-alias-state-error-primary,#e55353);font-size:12px;line-height:18px}
+.mjz-balanceRetry{margin-left:auto}
+.mjz-accountSection{display:flex;flex-direction:column;gap:16px;padding:8px 0;color:var(--dsw-alias-label-primary,inherit);font-size:13px;line-height:22px}
+.mjz-accountCard{display:flex;flex-direction:column;gap:8px;box-sizing:border-box;padding:12px 16px;border:.5px solid var(--dsw-alias-settings-card-stroke,var(--dsw-alias-border-l3,rgba(127,127,127,.35)));border-radius:var(--dsw-radius-xl,12px);background:var(--dsw-alias-settings-card-fill,var(--dsw-alias-bg-module-platform,rgba(127,127,127,.06)))}
+.mjz-accountRow{display:flex;align-items:center;justify-content:space-between;gap:16px;box-sizing:border-box;min-height:40px;padding:6px 0}
+.mjz-accountLabel{color:var(--dsw-alias-label-secondary,inherit)}
+.mjz-accountValue{display:inline-flex;align-items:baseline;gap:8px}
+.mjz-accountAmount{font-size:18px;font-weight:510;line-height:28px}
+.mjz-accountUnit{color:var(--dsw-alias-label-tertiary,inherit);font-size:12px;line-height:18px}
+.mjz-accountMeta{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;color:var(--dsw-alias-label-tertiary,inherit);font-size:12px;line-height:18px}
+.mjz-accountActions{display:flex;flex:none;align-items:center;gap:10px}
+.mjz-accountLink{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;height:36px;min-width:58px;padding:0 14px;border:.5px solid var(--dsw-alias-border-l3,rgba(127,127,127,.35));border-radius:var(--dsw-radius-md,6px);color:var(--dsw-alias-label-primary,inherit);font-size:14px;line-height:22px;text-decoration:none;white-space:nowrap}
+@media (hover:hover){.mjz-accountLink:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.1))}}
+.mjz-accountLink:focus-visible{outline:2px solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4184f3));outline-offset:2px}
+.mjz-divider{border-top:.5px solid var(--dsw-alias-border-l2,rgba(127,127,127,.25))}
 @media (max-width:520px){.mjz-fieldRow{grid-template-columns:minmax(0,1fr)}.mjz-updateToast{right:12px;bottom:12px;width:calc(100vw - 24px)}}
 @media (prefers-reduced-motion:reduce){.mjz-summary::before,.mjz-switchThumb,.mjz-switchTrack{transition:none}}
 `
@@ -203,6 +220,21 @@ export const cls = {
   updateToastActions: 'mjz-updateToastActions',
   updateSteps: 'mjz-updateSteps',
   updateCommand: 'mjz-updateCommand',
+  balance: 'mjz-balance',
+  balanceValue: 'mjz-balanceValue',
+  balanceError: 'mjz-balanceError',
+  balanceRetry: 'mjz-balanceRetry',
+  accountSection: 'mjz-accountSection',
+  accountCard: 'mjz-accountCard',
+  accountRow: 'mjz-accountRow',
+  accountLabel: 'mjz-accountLabel',
+  accountValue: 'mjz-accountValue',
+  accountAmount: 'mjz-accountAmount',
+  accountUnit: 'mjz-accountUnit',
+  accountMeta: 'mjz-accountMeta',
+  accountActions: 'mjz-accountActions',
+  accountLink: 'mjz-accountLink',
+  divider: 'mjz-divider',
 }
 
 /**

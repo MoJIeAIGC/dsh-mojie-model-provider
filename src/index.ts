@@ -7,6 +7,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { LlmAdapter } from '@deepseek-ai/dsh-llm'
 import { LlmError, resolveImageAttachmentAccess } from '@deepseek-ai/dsh-llm'
 import { MojieAdapter } from './adapter.js'
+import { registerAccountRoute } from './account-route.js'
 import { assertUsableApiKey } from './core/credential.js'
 import { MojieManagementClient, type MojieAccount } from './core/management.js'
 import { registerAccountCommand } from './commands/account.js'
@@ -101,6 +102,12 @@ export { registerAccountTools } from './tools/account.js'
 export type { MojieAccountToolOptions } from './tools/account.js'
 export { ACCOUNT_COMMAND_NAME, registerAccountCommand } from './commands/account.js'
 export type { AccountCommandOptions } from './commands/account.js'
+/**
+ * Browser bridge: the same-origin route the Settings page reads through.
+ * Embedders that mount their own client half can register it directly.
+ */
+export { ACCOUNT_ROUTE, registerAccountRoute } from './account-route.js'
+export type { MojieAccountRouteOptions } from './account-route.js'
 export { DEFAULT_IMAGE_MODEL, DEFAULT_IMAGE_MODEL_BLOCKLIST } from './config.js'
 
 declare module '@deepseek-ai/cordis' {
@@ -325,4 +332,8 @@ export function apply(ctx: Context, config: PluginConfig): void {
   ctx.inject(['commands'], (scoped) => {
     registerAccountCommand(scoped, { account })
   })
+  // The Settings page (Models card strip and the “Mojie 余额” section) reads the
+  // balance through this same-origin route, so the browser never holds the API
+  // key. A composition without a web server keeps the tool and the command.
+  registerAccountRoute(ctx, { account })
 }

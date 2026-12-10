@@ -57,6 +57,7 @@ import {
 import { registerMojieToolViews } from './toolview.js'
 import { createUpdateStore } from './update-check.js'
 import { MojieUpdateHint, MojieUpdateToast } from './update-notice.js'
+import { MojieAccountStrip, registerMojieAccountSection } from './account.js'
 import { sortModelOrder } from '../order.ts'
 
 /** Settings namespace: the profile entry id pinned by the bundle patch. */
@@ -845,6 +846,9 @@ function MojieProviderCard(props) {
         ? `已配置凭据（${apiKeyEnv || DEFAULT_REF}）。`
         : '尚未配置凭据；模型目录先使用内置快照，保存密钥后可实时同步。'),
     ]),
+    // The balance is a property of the configured key, so it only appears once
+    // one is stored; the Settings section covers the not-yet-configured case.
+    props.keyConfigured === true ? h(MojieAccountStrip, { key: 'balance' }) : null,
     h('div', {
       key: 'advanced',
       className: cls.customized,
@@ -1106,5 +1110,12 @@ export function apply(ctx) {
       }, MojieProviderCard))
     }),
     'mojie: Models provider card',
+  )
+  // “Mojie 账号” sits beside the official “账号与余额” page. The account page
+  // itself has no extension seat — one plugin owns its body — so a sibling
+  // settings section is how the Mojie balance reaches Settings.
+  ctx.effect(
+    () => ctx.configForms.whileServed([NS], () => registerMojieAccountSection(ctx)),
+    'mojie: account settings section',
   )
 }
