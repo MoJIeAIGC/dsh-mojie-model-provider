@@ -11,7 +11,7 @@
   <a href="https://www.douyin.com/user/MS4wLjABAAAA3JbjlCqKd8WXklSYmO64wxWeMBg4efViyTg8Gz6VZdI">抖音</a>
 </p>
 
-由 MojieAI 开发的 deepseek-harness 插件：把 Mojie（mojieaigc.com）的模型接入 DSH，填入 API Key 后 GPT / Claude / Gemini / Qwen / 豆包 / Kimi / Grok / GLM 等模型直接出现在模型下拉里，并提供原生生图（图片生成与编辑）能力。
+由 MojieAI 开发的 deepseek-harness 插件：把 Mojie（mojieaigc.com）的模型接入 DSH，填入 API Key 后 GPT / Claude / Gemini / Qwen / 豆包 / Kimi / Grok / GLM 等模型直接出现在模型下拉里，并提供原生生图（图片生成与编辑）能力与账户余额查询（`/mojie`）。
 
 | 用一个 Key，聊全球主流模型                                                          | 一句话，让 AI 出图                                           | 像原生模型一样用            |
 | :----------------------------------------------------------------------- | :---------------------------------------------------- | :------------------ |
@@ -69,7 +69,7 @@ dsh --version
 打开终端（PowerShell / Terminal）：
 
 ```sh
-dsh plugin --profile desktop add https://github.com/MoJIeAIGC/dsh-mojie-model-provider/releases/download/v0.3.4/mojieai-dsh-mojie-model-provider-0.3.4.tgz
+dsh plugin --profile desktop add https://github.com/MoJIeAIGC/dsh-mojie-model-provider/releases/download/v0.3.5/mojieai-dsh-mojie-model-provider-0.3.5.tgz
 ```
 
 #### 装完必须重启一次
@@ -141,7 +141,7 @@ dsh plugin --profile desktop add https://github.com/MoJIeAIGC/dsh-mojie-model-pr
 
 ### 图片生成工具调用
 
-插件注册了 4 个原生工具，AI 会在需要时自己调用：
+插件注册了 4 个原生画图工具（另有一个只读的 `mojie_account` 余额工具，见 [查看余额与账号](#查看余额与账号)），AI 会在需要时自己调用：
 
 | 工具                        | 用途                                                                |
 | :------------------------ | :---------------------------------------------------------------- |
@@ -149,6 +149,24 @@ dsh plugin --profile desktop add https://github.com/MoJIeAIGC/dsh-mojie-model-pr
 | `mojie_edit_image`        | 改图 / 重绘 / 多图融合；所有参考图都放 `input_images` 数组（一张也传数组），按顺序提交；同样接受高级穿透参数 |
 | `mojie_list_image_models` | 列出当前 Key 可用的画图模型，并标注每个模型支持哪些高级参数                                  |
 | `mojie_image_task`        | 查询任务状态，完成后把图取回对话                                                  |
+
+***
+
+## 查看余额与账号
+
+主站新增了账户接口 `GET https://mojieaigc.com/v1/management`，插件把它接到两个入口上，**都是只读的：不创建生成任务，也不改动任何设置**。
+
+| 入口 | 用法 | 说明 |
+| :-- | :-- | :-- |
+| `/mojie` | 直接输入 `/mojie`（`/mojie help` 看帮助） | 不经过模型，直接把余额和账号打印到对话里 |
+| `mojie_account` 工具 | 直接问 AI「我余额还有多少」 | AI 自己调用，回答里带主站返回的余额原文 |
+
+余额就是主站返回的那串数字（例如 `2645.35`），插件按原样展示，不四舍五入、也不替你换算单位；充值与消费明细请到 [mojieaigc.com](https://www.mojieaigc.com)。
+
+> \[!TIP]
+> 遇到 402（余额不足）时，先用 `/mojie` 确认一下再充值——聊天和画图扣的是同一份余额。
+
+`mojie_account` 与画图工具互相独立：即使把 `imageTools` 关掉，余额查询照常可用。账户接口的原始字段也通过 `ctx.mojie.account()` 与 `MojieManagementClient` 暴露给其他插件和脚本。
 
 ***
 
@@ -275,9 +293,16 @@ dsh plugin --profile desktop remove "@mojieai/dsh-mojie-model-provider"
 </details>
 
 <details>
+<summary><b>怎么查余额？余额不足（402）怎么办？</b></summary>
+
+在对话里直接输入 `/mojie`（不经过模型），或者直接问 AI「我余额还有多少」让它调用 `mojie_account`。两者都读主站的 `GET /v1/management`，只读、不创建任务。看到 402 / 余额不足时先查一次，再前往 [Mojieaigc.com](https://www.mojieaigc.com) 充值。
+
+</details>
+
+<details>
 <summary><b>费用怎么算？</b></summary>
 
-由 Mojie 主站按点数计费（聊天按 token、画图按张 / 分辨率），DSH 这边不额外收费。具体价格见主站。
+由 Mojie 主站按点数计费（聊天按 token、画图按张 / 分辨率），DSH 这边不额外收费。具体价格见主站；当前余额随时可以用 `/mojie` 查看。
 余额不足请前往[Mojieaigc.com](https://www.mojieaigc.com) 充值
 
 </details>

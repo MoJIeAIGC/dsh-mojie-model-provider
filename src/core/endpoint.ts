@@ -50,3 +50,17 @@ export function responsesURL(baseURL: string): string {
 export function modelsURL(baseURL: string): string {
   return `${normalizeBaseURL(baseURL)}/v1/models`
 }
+
+/**
+ * Build the fixed Mojie management endpoint from a normalized base URL.
+ *
+ * `GET /v1/management` reports the account behind the bearer key (id, name,
+ * phone, and spendable balance). It is one path segment deep and has no
+ * sub-resources: the site answers anything below it with the web app's HTML, so
+ * a client must never append to this URL.
+ * @param baseURL - canonical site root.
+ * @returns `/v1/management` URL.
+ */
+export function managementURL(baseURL: string): string {
+  return `${normalizeBaseURL(baseURL)}/v1/management`
+}

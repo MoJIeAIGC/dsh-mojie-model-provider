@@ -19,7 +19,9 @@ export type {
   MojieClientOptions,
   MojieContent,
 } from './client.js'
-export { modelsURL, normalizeBaseURL, responsesURL } from './endpoint.js'
+export { modelsURL, normalizeBaseURL, responsesURL, managementURL } from './endpoint.js'
+export { DEFAULT_MANAGEMENT_TIMEOUT_MS, MojieManagementClient } from './management.js'
+export type { MojieAccount, MojieManagementClientOptions } from './management.js'
 export { streamResponses } from './stream.js'
 export type { ResponsesStreamOptions } from './stream.js'
 export { builtinModel } from '../catalog.js'

@@ -16,7 +16,8 @@ import {
 import { builtinModel, mergeResolvedModelInfo, type MojieCatalogModel } from '../catalog.js'
 import { fetchModelListing } from '../discovery.js'
 import { serializeRequest } from '../serialize.js'
-import { modelsURL, normalizeBaseURL, responsesURL } from './endpoint.js'
+import { managementURL, modelsURL, normalizeBaseURL, responsesURL } from './endpoint.js'
+import { DEFAULT_MANAGEMENT_TIMEOUT_MS, MojieManagementClient, type MojieAccount } from './management.js'
 import { streamResponses } from './stream.js'
 
 /** Message content: plain text or DSH content blocks (text, image, reasoning, …). */
@@ -88,6 +89,12 @@ export interface MojieClientOptions {
   readonly streamIdleTimeoutMs?: number
   /** Whole-exchange backstop in milliseconds; `0` (default) disables it. */
   readonly requestTimeoutMs?: number
+  /**
+   * Deadline for one {@link MojieClient.account} read, in milliseconds;
+   * defaults to {@link DEFAULT_MANAGEMENT_TIMEOUT_MS}. Separate from the chat
+   * clocks because an account read is one small JSON answer, not a stream.
+   */
+  readonly accountTimeoutMs?: number
   /** Fetch implementation, injectable for tests and custom transports. */
   readonly fetch?: typeof fetch
   /** Provider route id reported by {@link MojieClient.resolveModel}; defaults to `mojie`. */
@@ -144,6 +151,31 @@ export class MojieClient {
   /** `GET` target for model discovery. */
   get modelsEndpoint(): string {
     return modelsURL(this.baseURL)
+  }
+
+  /** `GET` target for the account read. */
+  get managementEndpoint(): string {
+    return managementURL(this.baseURL)
+  }
+
+  /**
+   * Read the account this key belongs to: its spendable balance and, when the
+   * site discloses them, its id and name.
+   *
+   * This is the platform's own account read (`GET /v1/management`): read-only,
+   * and independent of any chat generation. The balance is returned exactly as
+   * the site reports it.
+   * @param signal - optional cancellation.
+   * @returns the normalized account record.
+   * @throws {LlmError} `AUTH` for a rejected key, `TIMEOUT`, `TRANSPORT`, or `MALFORMED_RESPONSE`.
+   */
+  async account(signal?: AbortSignal): Promise<MojieAccount> {
+    return await new MojieManagementClient({
+      baseURL: this.baseURL,
+      apiKey: this.options.apiKey,
+      ...this.options.accountTimeoutMs === undefined ? {} : { timeoutMs: this.options.accountTimeoutMs },
+      ...this.options.fetch === undefined ? {} : { fetch: this.options.fetch },
+    }).getAccount(signal)
   }
 
   /**

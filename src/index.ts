@@ -8,6 +8,8 @@ import type { LlmAdapter } from '@deepseek-ai/dsh-llm'
 import { LlmError, resolveImageAttachmentAccess } from '@deepseek-ai/dsh-llm'
 import { MojieAdapter } from './adapter.js'
 import { assertUsableApiKey } from './core/credential.js'
+import { MojieManagementClient, type MojieAccount } from './core/management.js'
+import { registerAccountCommand } from './commands/account.js'
 import { registerImageCommand } from './commands/image.js'
 import {
   Config, normalizeConfig, plainOptions, resolveConfig, type Config as PluginConfig, type ResolvedConfig,
@@ -15,6 +17,7 @@ import {
 import { discoverDraftModels } from './discovery.js'
 import { MEDIA_MODELS_DISCOVERY_API, MojieMediaClient } from './media/client.js'
 import { MojieService } from './service.js'
+import { registerAccountTools } from './tools/account.js'
 import { registerImageTools } from './tools/image.js'
 
 /** Settings namespace shared by the provider directory, discovery, and the Models page card. */
@@ -37,6 +40,16 @@ export type { MojieAuthOptions } from './core/auth.js'
 export type {
   MojieChatMessage, MojieChatRequest, MojieChatResult, MojieClientOptions, MojieContent,
 } from './core/client.js'
+/**
+ * Account surface for other plugins and scripts.
+ *
+ * `MojieManagementClient` is the framework-free `GET /v1/management` reader;
+ * `MojieService.account()` is the same read bound to the running provider
+ * configuration. `managementURL` builds the endpoint for a bare fetch.
+ */
+export { DEFAULT_MANAGEMENT_TIMEOUT_MS, MojieManagementClient } from './core/management.js'
+export type { MojieAccount, MojieManagementClientOptions } from './core/management.js'
+export { managementURL } from './core/endpoint.js'
 export { MOJIE_SERVICE, MojieService } from './service.js'
 export type { MojieChatTextOptions, MojieServiceOptions } from './service.js'
 export { builtinModel } from './catalog.js'
@@ -80,6 +93,14 @@ export { registerImageTools } from './tools/image.js'
 export type { MojieImageToolOptions } from './tools/image.js'
 export { IMAGE_COMMAND_NAME, registerImageCommand } from './commands/image.js'
 export type { ImageCommandOptions } from './commands/image.js'
+/**
+ * Account tool and command for embedders that mount these capabilities under
+ * their own services.
+ */
+export { registerAccountTools } from './tools/account.js'
+export type { MojieAccountToolOptions } from './tools/account.js'
+export { ACCOUNT_COMMAND_NAME, registerAccountCommand } from './commands/account.js'
+export type { AccountCommandOptions } from './commands/account.js'
 export { DEFAULT_IMAGE_MODEL, DEFAULT_IMAGE_MODEL_BLOCKLIST } from './config.js'
 
 declare module '@deepseek-ai/cordis' {
@@ -87,7 +108,8 @@ declare module '@deepseek-ai/cordis' {
     /**
      * The Mojie client service, provided while this provider plugin is loaded.
      * Consumers declare `inject: ['mojie']` and call `ctx.mojie.chat(...)`,
-     * `ctx.mojie.client()`, `ctx.mojie.chatText(...)`, or `ctx.mojie.listModels()`.
+     * `ctx.mojie.client()`, `ctx.mojie.chatText(...)`, `ctx.mojie.listModels()`,
+     * or `ctx.mojie.account()`.
      */
     mojie: MojieService
   }
@@ -283,4 +305,24 @@ export function apply(ctx: Context, config: PluginConfig): void {
       })
     })
   }
+
+  // Account read (`GET /v1/management`): balance and the identity the platform
+  // discloses. Deliberately outside the `imageTools` gate — a balance question
+  // must stay answerable when image generation is off, and exactly when a
+  // request has just failed with 402. Like the image registrations, both
+  // surfaces disappear with the plugin's fiber, and each reads the live
+  // credential per call so a saved key applies immediately.
+  const account = async (signal?: AbortSignal): Promise<MojieAccount> => {
+    const current = readConfig()
+    return await new MojieManagementClient({
+      baseURL: current.baseURL,
+      apiKey: await resolveCredential(ctx, current.apiKeyEnv),
+    }).getAccount(signal)
+  }
+  ctx.inject(['tools'], (scoped) => {
+    registerAccountTools(scoped, { account })
+  })
+  ctx.inject(['commands'], (scoped) => {
+    registerAccountCommand(scoped, { account })
+  })
 }

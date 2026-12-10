@@ -535,4 +535,4 @@ export function normalizeModel(model: MojieModelConfig): MojieModelConfig {
 // Endpoint helpers live in the framework-free core so standalone consumers can
 // build URLs without this plugin's Schemastery config surface. Re-exported here
 // to keep the provider's own import paths stable.
-export { modelsURL, normalizeBaseURL, responsesURL } from './core/endpoint.js'
+export { managementURL, modelsURL, normalizeBaseURL, responsesURL } from './core/endpoint.js'

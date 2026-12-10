@@ -8,6 +8,7 @@ import {
 import { mergeCatalog, mergeResolvedModelInfo } from './catalog.js'
 import { fetchModelListing } from './discovery.js'
 import { normalizeBaseURL } from './core/endpoint.js'
+import { MojieManagementClient, type MojieAccount } from './core/management.js'
 import { MojieClient, type MojieChatRequest, type MojieChatResult } from './core/client.js'
 import type { ResolvedConfig } from './config.js'
 
@@ -109,6 +110,22 @@ export class MojieService extends Service {
     const apiKey = await this.dependencies.resolveApiKey(config.apiKeyEnv)
     const discovered = await fetchModelListing(config.baseURL, apiKey, signal)
     return mergeCatalog(this.provider, config.models, discovered)
+  }
+
+  /**
+   * Read the account behind the configured credential: balance, and the id and
+   * name the site discloses (`GET /v1/management`).
+   *
+   * Read-only: nothing is generated and no setting changes. The key is resolved
+   * on every call like every other service method, so a replaced credential
+   * applies immediately.
+   * @param signal - optional cancellation.
+   * @returns the normalized account record.
+   */
+  async account(signal?: AbortSignal): Promise<MojieAccount> {
+    const config = this.config()
+    const apiKey = await this.dependencies.resolveApiKey(config.apiKeyEnv)
+    return await new MojieManagementClient({ baseURL: config.baseURL, apiKey }).getAccount(signal)
   }
 
   /**
