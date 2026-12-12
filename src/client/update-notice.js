@@ -57,7 +57,7 @@ export function MojieUpdateHint({ update }) {
   const snapshot = useUpdateSnapshot(update)
   if (snapshot?.available !== true) return null
   return h('div', { className: cls.updateHint, role: 'status' }, [
-    h('span', { key: 'tag', className: cls.tag }, '可更新'),
+    h('span', { key: 'tag', className: cls.tag }, snapshot.forceUpdate === true ? '建议更新' : '可更新'),
     h('span', { key: 'text' }, `已发布 v${snapshot.latest}（当前 v${snapshot.current}），可在左侧「插件」页面更新。`),
   ])
 }
@@ -126,6 +126,10 @@ export function MojieUpdateToast({ update, ctx }) {
   const available = snapshot.available === true && snapshot.dismissed !== latest && latest !== undefined && !hidden
   if (!available && !instructionsOpen) return null
   const goUpdate = () => {
+    // The contract counts a download only when the client reports it, so the
+    // report is attached to the one action that starts an update. Fire and
+    // forget: a failed report never blocks the navigation.
+    void update.notifyDownloadStarted?.()
     if (!openPluginPage(ctx)) {
       setInstructionsOpen(true)
       return
@@ -154,6 +158,9 @@ export function MojieUpdateToast({ update, ctx }) {
         h('span', { key: 'latest', className: cls.mono }, `v${latest}`),
         ` 已发布（当前 v${snapshot.current}）。`,
       ]),
+      snapshot.forceUpdate === true
+        ? h('p', { key: 'force', className: cls.updateToastText }, '平台把这次更新标记为重要，建议尽快更新。')
+        : null,
       h('div', { key: 'actions', className: cls.updateToastActions }, [
         h(LinkButton, { key: 'later', onClick: () => update.dismiss() }, '不再提醒'),
         h(PrimaryButton, { key: 'open', onClick: goUpdate }, '查看更新'),

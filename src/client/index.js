@@ -57,7 +57,7 @@ import {
 import { registerMojieToolViews } from './toolview.js'
 import { createUpdateStore } from './update-check.js'
 import { MojieUpdateHint, MojieUpdateToast } from './update-notice.js'
-import { MojieAccountStrip, registerMojieAccountSection } from './account.js'
+import { MojieAccountStrip, registerMojieAccountSection, readMojieAccount } from './account.js'
 import { sortModelOrder } from '../order.ts'
 
 /** Settings namespace: the profile entry id pinned by the bundle patch. */
@@ -1089,7 +1089,14 @@ export function apply(ctx) {
   registerMojieToolViews(ctx)
   // One reminder store per page: the toast and the Models card read the same
   // snapshot, so dismissing the toast does not leave a stale second opinion.
-  const update = createUpdateStore()
+  //
+  // The update API counts a request differently depending on whether a platform
+  // account is signed in, so the store is given the account id the balance route
+  // already answers with. It is one memoized read per page, and a missing key
+  // simply means the request is counted as a guest one.
+  const update = createUpdateStore({
+    resolveUserId: async (signal) => (await readMojieAccount({ signal })).userId,
+  })
   ctx.effect(() => {
     // Server rendering and unit tests have no page to remind.
     if (typeof window === 'undefined') return undefined

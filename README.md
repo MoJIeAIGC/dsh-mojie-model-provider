@@ -69,7 +69,7 @@ dsh --version
 打开终端（PowerShell / Terminal）：
 
 ```sh
-dsh plugin --profile desktop add https://github.com/MoJIeAIGC/dsh-mojie-model-provider/releases/download/v0.3.6/mojieai-dsh-mojie-model-provider-0.3.6.tgz
+dsh plugin --profile desktop add https://github.com/MoJIeAIGC/dsh-mojie-model-provider/releases/download/v0.3.7/mojieai-dsh-mojie-model-provider-0.3.7.tgz
 ```
 
 #### 装完必须重启一次
@@ -336,6 +336,10 @@ dsh plugin --profile desktop remove "@mojieai/dsh-mojie-model-provider"
 ***
 
 ## 隐私与安全
+
+- **API Key 不离开本机**：插件只在发请求时从 DSH 的凭据存储读取，不写日志，也不随版本统计上报。
+- **版本检查**：浏览器端先请求主站的 `GET /v1/softupdates` 取最新版本；该接口不可用时回退到 npm registry（`registry.npmjs.org` / `registry.npmmirror.com`）。检查结果只用于提示更新，不会修改你的配置。
+- **版本统计事件**：插件会尝试把「安装完成 / 登录成功 / 开始下载更新」上报到 `POST /v1/software/events`，内容只有软件名、版本、安装 ID 和平台类型（登录事件另含账号 ID），不含聊天内容、图片、提示词或 API Key；接口不可用时静默跳过，不影响正常使用。
 
 ***
 
