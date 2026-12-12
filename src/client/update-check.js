@@ -34,14 +34,13 @@ export const PACKAGE_NAME = '@mojieai/dsh-mojie-model-provider'
  * provider's configurable `baseURL`: the update API belongs to the platform that
  * publishes the plugin, not to the endpoint a user pointed their API key at.
  *
- * This is the test deployment for now — the main site does not serve
- * `/v1/softupdates` yet. Switch it with `MOJIE_UPDATE_BASE` at build time, or by
- * editing this constant, once the main site ships the endpoints
- * (`https://www.mojieaigc.com`).
+ * The platform site, spelled the way the rest of the plugin spells it. A
+ * development build can still point elsewhere with `MOJIE_UPDATE_BASE` at build
+ * time.
  */
-export const DEFAULT_UPDATE_BASE_URL = 'http://localhost:4090'
+export const DEFAULT_UPDATE_BASE_URL = 'https://www.mojieaigc.com'
 
-/** Effective base URL: `MOJIE_UPDATE_BASE` when the build set one, else the test deployment. */
+/** Effective base URL: `MOJIE_UPDATE_BASE` when the build set one, else the platform site. */
 export const UPDATE_BASE_URL = typeof __MOJIE_UPDATE_BASE__ === 'string' && __MOJIE_UPDATE_BASE__.length > 0
   ? __MOJIE_UPDATE_BASE__
   : DEFAULT_UPDATE_BASE_URL
@@ -99,6 +98,14 @@ const DEFAULT_FIRST_DELAY_MS = 2_500
 
 /** Upper bound on the account read that fills the request's `userId`. */
 const DEFAULT_USER_ID_TIMEOUT_MS = 5_000
+
+/**
+ * How long a check waits for the account id before asking anyway.
+ *
+ * The reminder matters more than the statistics it is counted in: a stalled
+ * account read must not be able to delay the one thing the user is waiting for.
+ */
+const DEFAULT_USER_ID_WAIT_MS = 1_200
 
 /** Strict SemVer 2.0.0, with build metadata accepted and ignored. */
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/u
@@ -445,7 +452,14 @@ export async function reportSoftwareEvent(options = {}) {
       keepalive: true,
     })
     // The event route answers 201, so success is any 2xx — never just 200.
-    return response?.ok === true
+    // A path the site does not serve yet still answers 2xx: it hands back the
+    // web app's HTML page instead of the JSON the contract promises, so a plain
+    // `ok` would claim an event was counted when nothing was. The content type
+    // separates the two without depending on the body.
+    if (response?.ok !== true) return false
+    const contentType = response.headers?.get?.('content-type')
+    if (typeof contentType === 'string' && contentType.length > 0 && !/json/iu.test(contentType)) return false
+    return true
   } catch {
     return false
   } finally {
@@ -584,10 +598,14 @@ function removeStored(storage, key) {
 /**
  * Create the reminder state one page shares between its toast and the Models card.
  *
- * The snapshot is `{ phase, current, latest, available, forceUpdate, dismissed,
- * checkedAt, failedAt, source, installCommand, downloadUrl }`. `available` means
- * a newer release exists; the toast decides whether to show it by comparing
- * `dismissed` with `latest`, so the decision always stays with the user.
+ * The snapshot is `{ phase, current, latest, available, forceUpdate, checkedAt,
+ * failedAt, source, installCommand, downloadUrl }`. `available` means a newer
+ * release exists.
+ *
+ * A published update is not something a user can switch off: there is no
+ * dismissal, no snooze, and no stored "already told them" flag, so every launch
+ * keeps saying that a newer release exists until it is installed. The reminder is
+ * a non-blocking card, which is what makes that bearable.
  *
  * Three event reporters sit beside it. They never throw and never block:
  * {@link createUpdateStore#notifyInstalled} and
@@ -595,7 +613,7 @@ function removeStored(storage, key) {
  * {@link createUpdateStore#notifyDownloadStarted} runs when a user takes the
  * update.
  * @param {object} [options] - overrides for tests and embedders.
- * @returns {object} the store: `getSnapshot`, `subscribe`, `check`, `start`, `dismiss`, `dispose`, and the event reporters.
+ * @returns {object} the store: `getSnapshot`, `subscribe`, `check`, `start`, `dispose`, and the event reporters.
  */
 export function createUpdateStore(options = {}) {
   const current = options.current ?? pluginVersion
@@ -618,17 +636,19 @@ export function createUpdateStore(options = {}) {
   // The account read is a same-origin call, so it is expected to answer at once;
   // the limit only exists so a stuck one cannot hold the update check hostage.
   const userIdTimeoutMs = options.userIdTimeoutMs ?? DEFAULT_USER_ID_TIMEOUT_MS
+  const userIdWaitMs = options.userIdWaitMs ?? DEFAULT_USER_ID_WAIT_MS
 
   const storedLatest = readStored(storage, 'latest')
   const storedCheckedAt = Number(readStored(storage, 'checkedAt')) || 0
   const storedFailedAt = Number(readStored(storage, 'failedAt')) || 0
-  const storedDismissed = readStored(storage, 'dismissed')
+  // A build that still honored a dismissal leaves the key behind; it is dead
+  // weight now, and clearing it keeps one source of truth on this machine.
+  removeStored(storage, 'dismissed')
 
   let state = {
     current,
     latest: typeof storedLatest === 'string' ? storedLatest : undefined,
     available: typeof storedLatest === 'string' && isNewerVersion(storedLatest, current),
-    dismissed: typeof storedDismissed === 'string' ? storedDismissed : undefined,
     phase: 'idle',
     checkedAt: storedCheckedAt,
     failedAt: storedFailedAt,
@@ -658,6 +678,10 @@ export function createUpdateStore(options = {}) {
   const shouldCheck = () => {
     const stamp = Math.max(state.checkedAt, state.failedAt)
     if (stamp === 0) return true
+    // A cached answer is about the build that asked for it. After the plugin is
+    // updated (or rolled back) that answer says nothing about this build, so it
+    // must not be allowed to hide a release for the rest of the interval.
+    if (readStored(storage, 'checkedVersion') !== current) return true
     const wait = state.failedAt > state.checkedAt ? retryIntervalMs : checkIntervalMs
     return now() - stamp >= wait
   }
@@ -682,6 +706,26 @@ export function createUpdateStore(options = {}) {
       return value
     } catch {
       return undefined
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  /**
+   * The account id, or `undefined` when it does not arrive quickly.
+   *
+   * A slow account read only loses the statistics attribution for this one
+   * request; the read keeps running and a later check can still use it.
+   * @returns {Promise<string | undefined>} the id when it is ready in time.
+   */
+  const waitForUserId = async () => {
+    if (memoUserId !== undefined) return memoUserId
+    let timer
+    const deadline = new Promise((resolve) => {
+      timer = setTimeout(() => { resolve(undefined) }, userIdWaitMs)
+    })
+    try {
+      return await Promise.race([readUserId(), deadline])
     } finally {
       clearTimeout(timer)
     }
@@ -764,16 +808,6 @@ export function createUpdateStore(options = {}) {
     },
 
     /**
-     * Stop reminding about the release the user dismissed.
-     * @returns {void}
-     */
-    dismiss() {
-      if (state.latest === undefined) return
-      writeStored(storage, 'dismissed', state.latest)
-      publish({ dismissed: state.latest })
-    },
-
-    /**
      * Read the update API once unless a recent answer says otherwise.
      * @param {{force?: boolean}} [options] - `force` asks even when a cached answer is fresh.
      * @returns {Promise<object>} the resulting snapshot.
@@ -829,6 +863,7 @@ export function createUpdateStore(options = {}) {
         // A cached reminder must not outlive the answer that cleared it.
         removeStored(storage, 'latest')
         writeStored(storage, 'checkedAt', stamp)
+        writeStored(storage, 'checkedVersion', current)
         publish({
           phase: 'done',
           latest: undefined,
@@ -840,7 +875,6 @@ export function createUpdateStore(options = {}) {
           downloadUrl: undefined,
           userId,
         })
-        void notifyLogin(userId)
         return state
       }
       if (answer === undefined) {
@@ -850,6 +884,8 @@ export function createUpdateStore(options = {}) {
       }
       writeStored(storage, 'latest', answer.latestVersion)
       writeStored(storage, 'checkedAt', stamp)
+      // Remember which build this answer is about; see `shouldCheck`.
+      writeStored(storage, 'checkedVersion', current)
       publish({
         phase: 'done',
         latest: answer.latestVersion,
@@ -861,32 +897,29 @@ export function createUpdateStore(options = {}) {
         downloadUrl: answer.downloadUrl,
         userId,
       })
-      void notifyLogin(userId)
       return state
     },
 
     /**
      * Schedule the page-load reports and the update check.
      *
-     * Only the *check* is throttled; install and login are facts about this
-     * launch, so a page that already checked an hour ago still reports them.
-     * @param {{delayMs?: number}} [options] - delay override, mainly for tests.
+     * Only the *check* is throttled; the install fact is about this launch, so a
+     * page that already checked an hour ago still reports it. Nothing awaits the
+     * reports: a slow event route must not delay the reminder.
+     * @param {{delayMs?: number, force?: boolean}} [options] - delay override (mainly for tests), and whether this launch must ask regardless of a cached answer.
      * @returns {() => void} cancels the timer and any running request.
      */
-    start({ delayMs = firstDelayMs } = {}) {
+    start({ delayMs = firstDelayMs, force = false } = {}) {
       if (disposed || timer !== undefined) return () => {}
       timer = setTimeout(() => {
         timer = undefined
-        void (async () => {
-          // Install and login are facts about this launch, not about a check
-          // that may be skipped as recently answered, so they run first.
-          await notifyInstalled()
-          const userId = await readUserId()
-          if (disposed) return
-          if (userId !== undefined) await notifyLogin(userId)
-          if (disposed) return
-          await store.check()
-        })()
+        // Both reports are about this launch, not about a check that may be
+        // skipped as recently answered, and neither may delay the reminder.
+        void notifyInstalled()
+        void readUserId().then((userId) => {
+          if (userId !== undefined && !disposed) void notifyLogin(userId)
+        })
+        void store.check({ force })
       }, delayMs)
       return () => { store.dispose() }
     },

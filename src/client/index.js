@@ -1087,8 +1087,8 @@ export function apply(ctx) {
   // card only for `read_image`; without these keyed views a generated picture
   // stays in the Session log and the generic row shows its attachment JSON.
   registerMojieToolViews(ctx)
-  // One reminder store per page: the toast and the Models card read the same
-  // snapshot, so dismissing the toast does not leave a stale second opinion.
+  // One reminder store per page: the toast, the Models card, and the balance
+  // page read the same snapshot, so they can never disagree about the version.
   //
   // The update API counts a request differently depending on whether a platform
   // account is signed in, so the store is given the account id the balance route
@@ -1100,7 +1100,39 @@ export function apply(ctx) {
   ctx.effect(() => {
     // Server rendering and unit tests have no page to remind.
     if (typeof window === 'undefined') return undefined
-    return update.start()
+    // The check belongs to opening DSH, not to a schedule: one question per
+    // window session. A reload in the same window keeps the answer it already
+    // has, while the next DSH launch asks again — which is also why the reminder
+    // cannot be silenced for good.
+    const RAN = 'mojie.update.asked'
+    let asked = false
+    try {
+      asked = sessionStorage.getItem(RAN) === '1'
+    } catch {
+      // A blocked storage only costs a second request in this window.
+    }
+    // A check without a connection can only fail, so wait for the browser to
+    // report one instead of spending the launch on a doomed request. The launch
+    // still happens when the connection does: reports included.
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      let inner
+      const retry = () => {
+        try {
+          sessionStorage.setItem(RAN, '1')
+        } catch { /* nothing to remember */ }
+        inner = update.start({ force: true })
+      }
+      window.addEventListener('online', retry, { once: true })
+      return () => {
+        window.removeEventListener('online', retry)
+        inner?.()
+      }
+    }
+    const dispose = update.start({ force: !asked })
+    try {
+      sessionStorage.setItem(RAN, '1')
+    } catch { /* nothing to remember */ }
+    return dispose
   }, 'mojie: update check')
   ctx.effect(() => ctx.slots.inject('shell.overlay', () => ctx.slots.register({
     name: 'shell.overlay',
@@ -1122,7 +1154,7 @@ export function apply(ctx) {
   // itself has no extension seat — one plugin owns its body — so a sibling
   // settings section is how the Mojie balance reaches Settings.
   ctx.effect(
-    () => ctx.configForms.whileServed([NS], () => registerMojieAccountSection(ctx)),
+    () => ctx.configForms.whileServed([NS], () => registerMojieAccountSection(ctx, { update })),
     'mojie: account settings section',
   )
 }

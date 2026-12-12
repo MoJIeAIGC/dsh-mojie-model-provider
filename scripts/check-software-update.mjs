@@ -10,7 +10,7 @@
  * Usage:
  *   node scripts/check-software-update.mjs [baseURL] [installedVersion]
  *
- * `baseURL` defaults to the bundled base (the test deployment). `installedVersion`
+ * `baseURL` defaults to the bundled base (the platform site). `installedVersion`
  * defaults to this package's version; pass an older one to see the
  * "an update is available" branch, which a local checkout ahead of the registry
  * cannot otherwise reach.

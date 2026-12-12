@@ -15,6 +15,7 @@
 
 import { createElement as h, useCallback, useEffect, useRef, useState } from 'react'
 import { cls, LinkButton, SecondaryButton } from './native-ui.js'
+import { MojieVersionRow } from './update-notice.js'
 
 /** Absolute pathname of the Host route that answers the account read. */
 export const ACCOUNT_ROUTE = '/mojie-account'
@@ -178,12 +179,12 @@ export function useMojieAccount() {
 }
 
 /**
- * The Settings page body: the balance, the account name, and the two actions a
- * reader needs (refresh, open the site).
- * @param {{state: object, busy: boolean, onRefresh: () => void}} props - read state and action.
+ * The Settings page body: the balance, the account name, the plugin version, and
+ * the actions a reader needs (refresh, check for updates, open the site).
+ * @param {{state: object, busy: boolean, onRefresh: () => void, update?: object, ctx?: object}} props - read state, action, the update store, and the browser plugin context.
  * @returns {object} the section element.
  */
-export function MojieAccountSectionView({ state, busy, onRefresh }) {
+export function MojieAccountSectionView({ state, busy, onRefresh, update, ctx }) {
   const ready = state.status === 'ready'
   const name = ready ? accountName(state.account) : undefined
   return h('section', { className: cls.accountSection, 'aria-label': 'Mojie 余额' }, [
@@ -220,23 +221,29 @@ export function MojieAccountSectionView({ state, busy, onRefresh }) {
           rel: 'noreferrer noopener',
         }, '充值与明细'),
       ]),
+      // The installed version and the one action that can ask the platform for a
+      // newer release, or take it once it is known: the same store the reminder
+      // uses, so every surface agrees.
+      h(MojieVersionRow, { key: 'version', update, ctx }),
       state.status === 'failed'
         ? h('p', { key: 'error', className: cls.balanceError, role: 'alert' }, describeAccountFailure(state.error))
         : null,
     ]),
-    h('p', { key: 'hint', className: cls.hint }, '只读查询，不会创建生成任务。'),
   ])
 }
 
 /**
  * Settings section body, connected to the Host route.
+ * @param {{update?: object, ctx?: object}} [props] - the page's update store and plugin context.
  * @returns {object} the section element.
  */
-export function MojieAccountSection() {
+export function MojieAccountSection({ update, ctx } = {}) {
   const { state, busy, refresh } = useMojieAccount()
   return h(MojieAccountSectionView, {
     state,
     busy,
+    update,
+    ctx,
     onRefresh: () => { void refresh() },
   })
 }
@@ -329,9 +336,15 @@ export function MojieSettingsIcon({ size = 16 }) {
  * one group. The label names the value (“余额”), not an account, so it cannot be
  * mistaken for a second DeepSeek account page.
  * @param {object} ctx - browser plugin context.
+ * @param {{update?: object}} [options] - the page's update store, shared with the reminder.
  * @returns {() => void} the disposer that removes both registrations.
  */
-export function registerMojieAccountSection(ctx) {
+export function registerMojieAccountSection(ctx, { update } = {}) {
+  // A small wrapper keeps the store and context out of the slot descriptor: the
+  // section slot passes no props of its own, and `register` needs the component.
+  const Section = update === undefined
+    ? MojieAccountSection
+    : () => h(MojieAccountSection, { update, ctx })
   const disposeIcon = ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
     name: 'settings.section.icon',
     id: 'mojie',
@@ -341,7 +354,7 @@ export function registerMojieAccountSection(ctx) {
     id: 'mojie',
     order: -5,
     label: () => 'Mojie 余额',
-  }, MojieAccountSection))
+  }, Section))
   return () => {
     try { disposeSection() } finally { disposeIcon() }
   }

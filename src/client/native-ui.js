@@ -108,6 +108,7 @@ select.mjz-input{cursor:pointer;padding-right:32px;appearance:none;background-im
 .mjz-candidateEmpty{margin:24px 0;color:var(--dsw-alias-label-secondary,inherit);font-size:13px;line-height:20px;text-align:center}
 .mjz-dialogFooter{display:flex;justify-content:flex-end;gap:8px}
 .mjz-updateHint{display:flex;align-items:center;gap:8px;padding:8px 10px;border:.5px solid var(--dsw-alias-border-l3,rgba(127,127,127,.35));border-radius:var(--dsw-radius-md,6px);background:var(--dsw-alias-bg-layer-1,rgba(127,127,127,.06));color:var(--dsw-alias-label-secondary,inherit);font-size:12px;line-height:18px}
+.mjz-updateHintText{flex:1;min-width:0}
 .mjz-updateToast{position:fixed;right:20px;bottom:20px;z-index:1100;display:flex;flex-direction:column;gap:8px;width:min(340px,calc(100vw - 40px));padding:12px 14px;border:.5px solid var(--dsw-alias-border-l3,rgba(127,127,127,.35));border-radius:var(--dsw-radius-lg,8px);background:var(--dsw-alias-bg-module-platform,#1f1f1f);color:var(--dsw-alias-label-primary,inherit);box-shadow:0 8px 28px rgba(0,0,0,.28)}
 .mjz-updateToastHead{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .mjz-updateToastTitle{font-size:13px;font-weight:500;line-height:20px}
@@ -213,6 +214,7 @@ export const cls = {
   candidateEmpty: 'mjz-candidateEmpty',
   dialogFooter: 'mjz-dialogFooter',
   updateHint: 'mjz-updateHint',
+  updateHintText: 'mjz-updateHintText',
   updateToast: 'mjz-updateToast',
   updateToastHead: 'mjz-updateToastHead',
   updateToastTitle: 'mjz-updateToastTitle',
