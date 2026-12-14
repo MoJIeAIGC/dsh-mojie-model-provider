@@ -157,6 +157,15 @@ export async function storeTask(
  *
  * Every image reports its provider URL first: the URL is the reference that
  * always exists, regardless of the Session directory or the attachment store.
+ *
+ * A saved file also reports a ready-to-use Markdown line. Models otherwise
+ * hand-write the embed from the `file:` path, and a long absolute path invites
+ * the one spelling that silently breaks on Windows: `/F:/dir/a.png`. DSH treats
+ * the leading `/` as root-relative, so it asks for `F:\F:\dir\a.png` and the
+ * picture renders as "图片无法预览". The saved original sits directly in the
+ * Session working directory, which is exactly the directory a relative Markdown
+ * destination resolves against, so the file name alone is both sufficient and
+ * impossible to mis-spell that way.
  * @param value - one stored task value.
  * @returns the envelope text.
  */
@@ -171,12 +180,30 @@ export function taskText(value: StoredTask): string {
         ? `${image.bytes ?? '?'} bytes`
         : `${image.width}x${image.height}px, ${image.bytes ?? '?'} bytes`
       lines.push(`   file: ${image.path} (${media}, ${size})`)
+      lines.push(`   markdown: ![Mojie image ${index + 1}](<${markdownPath(image.path)}>)`)
     } else if (image.saved !== undefined) {
       lines.push(`   stored display copy: ${image.saved.media_type}, ${image.saved.width}x${image.saved.height}px, ${image.saved.bytes} bytes`)
     }
   }
   if (value.note !== undefined) lines.push(value.note)
   return lines.join('\n')
+}
+
+/**
+ * One saved path in the form a Markdown image destination resolves.
+ *
+ * `writeOriginalFile` puts the original directly in the Session working
+ * directory, and the client resolves a relative destination against that same
+ * directory, so the file name is the whole path needed. Keeping it relative also
+ * keeps a Windows drive letter out of the destination, where a stray leading
+ * `/` would turn `F:/…` into the unreadable `\F:\…` form.
+ * @param path - native absolute path as the tool reported it.
+ * @returns the path as written inside `<…>`.
+ */
+function markdownPath(path: string): string {
+  const normalized = path.replace(/\\/g, '/')
+  const name = normalized.slice(normalized.lastIndexOf('/') + 1)
+  return name === '' ? normalized : name
 }
 
 /** Render one stored task as the envelope plus every display copy. */

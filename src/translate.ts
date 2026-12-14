@@ -11,6 +11,7 @@ import {
 } from '@deepseek-ai/dsh-llm'
 import type { SseEvent } from './sse.js'
 import { isContextOverflowDetail } from './transport.js'
+import { llmFailure } from './core/failure.js'
 
 interface ResponseUsageWire {
   input_tokens?: unknown
@@ -174,7 +175,9 @@ export function providerFailure(event: Record<string, unknown>): LlmError {
   const error = isObject(envelope.error) ? envelope.error : isObject(event.error) ? event.error : envelope
   const code = firstString(error.code, error.type, envelope.code) ?? 'PROVIDER_ERROR'
   const message = firstString(error.message, envelope.message, event.message) ?? 'Mojie Responses reported a failure'
-  return new LlmError(`Mojie Responses failed (${code}): ${message}`, classifyFailure(code, message))
+  // The relay reports its own taxonomy, so the code is never one of the
+  // harness's built-ins: go through the helper that handles both seam shapes.
+  return llmFailure(`Mojie Responses failed (${code}): ${message}`, classifyFailure(code, message))
 }
 
 /**

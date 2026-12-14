@@ -2,6 +2,7 @@ import { LlmError } from '@deepseek-ai/dsh-llm'
 import type { ImageMediaType } from '@deepseek-ai/dsh-attachment'
 import { mojieAuthHeaders } from '../core/auth.js'
 import { normalizeBaseURL } from '../core/endpoint.js'
+import { llmFailure } from '../core/failure.js'
 import { providerError } from '../transport.js'
 import { advancedParameterPayload, assertAdvancedParameters, type AdvancedImageParameters } from './parameters.js'
 
@@ -253,7 +254,7 @@ export class MojieMediaClient {
       task = await this.getTask(created.id, signal)
     }
     if (task.status === 'failed') {
-      throw new LlmError(
+      throw llmFailure(
         `Mojie image task ${task.id} failed${task.error === undefined ? '' : `: ${task.error}`}`,
         'MEDIA_TASK_FAILED',
         { status: 502 },
@@ -280,7 +281,11 @@ export class MojieMediaClient {
       ...signal === undefined ? {} : { signal },
     })
     if (!response.ok) {
-      throw new LlmError(`could not download the generated image (${response.status})`, 'MEDIA_DOWNLOAD_FAILED', { status: response.status })
+      throw llmFailure(
+        `could not download the generated image (${response.status})`,
+        'MEDIA_DOWNLOAD_FAILED',
+        { status: response.status },
+      )
     }
     const data = new Uint8Array(await response.arrayBuffer())
     const sniffed = sniffImageMediaType(data)

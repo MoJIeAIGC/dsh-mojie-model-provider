@@ -43,14 +43,12 @@ const source = options.source === 'git'
   ? { type: 'git', url: repositoryURL, commit: requireCommit(options.commit) }
   : { type: 'npm' }
 
-// A floor, deliberately without a ceiling.
-//
-// A ceiling turns every future harness release into an install-time refusal,
-// including ones the plugin would run on — the plugin is better served by
-// attempting the load and reporting what actually fails. The floor is the first
-// release line whose `@deepseek-ai/dsh-llm` carries the exports this bundle
-// links against (`npm run check:host` verifies a candidate host before release).
-const DSH_ENGINES = '>=0.2.1-rc.2'
+// The supported range the package itself declares (package.json `engines.dsh`),
+// so the market entry and the installed manifest never disagree; the floor is
+// only the fallback for a manifest that states none.
+const DSH_ENGINES = typeof pkg.engines?.dsh === 'string' && pkg.engines.dsh.length > 0
+  ? pkg.engines.dsh
+  : '>=0.2.1-rc.2'
 
 const version = {
   version: pkg.version,

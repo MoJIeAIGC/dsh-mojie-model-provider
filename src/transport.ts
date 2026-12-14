@@ -6,6 +6,7 @@ import {
   ProviderRequestId,
   QUOTA_EXCEEDED_CODE,
 } from '@deepseek-ai/dsh-llm'
+import { llmFailure } from './core/failure.js'
 
 /**
  * Summarize provider error fields used for stable classification.
@@ -72,7 +73,10 @@ export function providerError(raw: unknown, status: number | undefined, headers?
   else if (status !== undefined && status >= 500) code = 'SERVER'
   else code = status === undefined ? 'SERVER' : `HTTP_${status}`
   const requestId = headers?.get('x-request-id') ?? headers?.get('request-id')
-  return new LlmError(message, code, {
+  // `code` is provider-owned (AUTH, RATE_LIMIT, HTTP_418, …): build it through
+  // the helper so a harness that only accepts built-in constructor codes still
+  // receives the same failure facts.
+  return llmFailure(message, code, {
     ...status === undefined ? {} : { status },
     ...requestId == null || requestId.length === 0 ? {} : { requestId: ProviderRequestId(requestId) },
     ...retryAfterMs(headers) === undefined ? {} : { providerRetryAfterMs: retryAfterMs(headers)! },

@@ -13,7 +13,7 @@ import {
   type StreamChunk,
 } from '@deepseek-ai/dsh-llm'
 import type { AttachmentStore, ImageAttachmentRef, RequestImageAttachment } from '@deepseek-ai/dsh-attachment'
-import { requestImageDimensions } from '@deepseek-ai/dsh-attachment'
+import { buildImageRequestTarget, type MojieImageRequestTarget } from './image-target.js'
 import { fetchModelListing, type MojieDiscoveredModel } from './discovery.js'
 import { mergeCatalog, mergeResolvedModelInfo } from './catalog.js'
 import {
@@ -145,7 +145,11 @@ export class MojieAdapter extends LlmAdapter {
     })()
   }
 
-  override imageRequestTarget(_provider: string, _model: string, image: ImageAttachmentRef) {
+  override imageRequestTarget(
+    _provider: string,
+    _model: string,
+    image: ImageAttachmentRef,
+  ): MojieImageRequestTarget {
     return this.imageTarget(this.dependencies.config(), image)
   }
 
@@ -157,21 +161,29 @@ export class MojieAdapter extends LlmAdapter {
    * defense: it covers a snapshot built outside the resolver (a hand-written
    * mount or a test) and keeps the public `imageRequestTarget()` consumer (CUA
    * screenshots) on the same numbers as a chat request.
+   *
+   * The returned object names the byte limit under every name the seam has used;
+   * see `image-target.ts` for why that is what keeps one build working on both
+   * sides of the v0.2.2-rc.5 change.
    */
-  private imageTarget(config: ResolvedConfig, image: ImageAttachmentRef) {
+  private imageTarget(config: ResolvedConfig, image: ImageAttachmentRef): MojieImageRequestTarget {
     const pixelBudget = coerceImageBudget('requestImagePixelBudget', config.requestImagePixelBudget).value
-    return {
-      ...requestImageDimensions(image.width, image.height, pixelBudget),
-      maxBytes: coerceImageBudget('requestImageMaxBytes', config.requestImageMaxBytes).value,
-    }
+    return buildImageRequestTarget(
+      image.width,
+      image.height,
+      pixelBudget,
+      coerceImageBudget('requestImageMaxBytes', config.requestImageMaxBytes).value,
+    )
   }
 
   /** The target the shipped defaults declare; the retry below never reads configuration. */
-  private defaultImageTarget(image: ImageAttachmentRef) {
-    return {
-      ...requestImageDimensions(image.width, image.height, DEFAULT_REQUEST_IMAGE_PIXEL_BUDGET),
-      maxBytes: DEFAULT_REQUEST_IMAGE_MAX_BYTES,
-    }
+  private defaultImageTarget(image: ImageAttachmentRef): MojieImageRequestTarget {
+    return buildImageRequestTarget(
+      image.width,
+      image.height,
+      DEFAULT_REQUEST_IMAGE_PIXEL_BUDGET,
+      DEFAULT_REQUEST_IMAGE_MAX_BYTES,
+    )
   }
 
   /**
@@ -196,9 +208,11 @@ export class MojieAdapter extends LlmAdapter {
     } catch (error) {
       if (!isInvalidRequestTarget(error)) throw error
       const fallback = this.defaultImageTarget(ref)
+      // The byte limits are the same number under every name, so one comparison
+      // covers both seam generations; equal targets would only repeat the call.
       if (fallback.width === target.width
         && fallback.height === target.height
-        && fallback.maxBytes === target.maxBytes) {
+        && fallback.maxImageBytes === target.maxImageBytes) {
         throw error
       }
       return await attachments.readImageRequest(ref, fallback, signal)

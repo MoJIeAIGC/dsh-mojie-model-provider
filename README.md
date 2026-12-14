@@ -29,6 +29,8 @@
 
 桌面版或命令行版都行，能打开、能收发消息就可以。
 
+更新版本兼容至deepseek-harness V0.3.0-rc.1
+
 ```powershell
 dsh --version
 ```

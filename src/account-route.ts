@@ -22,11 +22,39 @@ import type { MojieAccount } from './core/management.js'
 /** Absolute pathname the browser half reads. */
 export const ACCOUNT_ROUTE = '/mojie-account'
 
+/** The peer the web server already admitted for this request. */
+interface PeerLike {
+  readonly principal: { readonly kind: string }
+}
+
+/**
+ * Whether a third handler argument really is an admitted peer.
+ *
+ * DSH 0.3.0 (and every host since the route-admission gate) passes the peer;
+ * hosts before that gate call the handler with two arguments. A third value of
+ * any other shape is not treated as an admission, so the route falls back to
+ * asking Connection rather than trusting an unknown argument.
+ */
+function isPeerLike(value: unknown): value is PeerLike {
+  if (typeof value !== 'object' || value === null) return false
+  const principal = (value as { principal?: unknown }).principal
+  return typeof principal === 'object' && principal !== null
+    && typeof (principal as { kind?: unknown }).kind === 'string'
+}
+
 /** Route shape the DSH web server accepts (structurally `WebRoute`). */
 interface WebRouteLike {
   readonly kind: 'exact' | 'prefix'
   readonly path: string
-  readonly handler: (req: IncomingMessage, res: ServerResponse) => void | Promise<void>
+  /**
+   * DSH 0.3.0 admits the request in the web server and hands the handler the
+   * server-owned peer as a third argument; older hosts call it with two.
+   */
+  readonly handler: (
+    req: IncomingMessage,
+    res: ServerResponse,
+    peer?: PeerLike,
+  ) => void | Promise<void>
 }
 
 /** The one web-server capability this route borrows. */
@@ -48,6 +76,8 @@ interface ConnectionLike {
 export interface MojieAccountRouteOptions {
   /** Read the account behind the live configuration and credential. */
   readonly account: (signal?: AbortSignal) => Promise<MojieAccount>
+  /** Diagnostic sink for an unexpected route failure (the host logger). */
+  readonly warn?: (message: string) => void
 }
 
 /**
@@ -66,7 +96,7 @@ export function registerAccountRoute(ctx: Context, options: MojieAccountRouteOpt
       () => webServer.register({
         kind: 'exact',
         path: ACCOUNT_ROUTE,
-        handler: (req, res) => handleAccount(req, res, connection, options),
+        handler: (req, res, peer) => handleAccount(req, res, connection, options, peer),
       }),
       'mojie: account route',
     )
@@ -85,23 +115,31 @@ async function handleAccount(
   res: ServerResponse,
   connection: ConnectionLike,
   options: MojieAccountRouteOptions,
+  admittedPeer?: PeerLike,
 ): Promise<void> {
-  const admission = connection.admit(req)
-  if ('rejection' in admission) {
-    // No body and no detail: an unauthenticated caller learns nothing.
-    sendText(res, admission.rejection, admission.rejection === 401 ? 'unauthorized' : 'forbidden')
-    return
-  }
-  if (admission.peer.principal.kind !== 'owner') {
-    sendText(res, 403, 'forbidden')
-    return
-  }
-  if ((req.method ?? 'GET').toUpperCase() !== 'GET') {
-    res.writeHead(405, { allow: 'GET', 'cache-control': 'no-store' })
-    res.end()
-    return
-  }
   try {
+    // The web server already admitted this request when it passes a peer; asking
+    // Connection a second time is only the fallback for hosts that call the
+    // handler with two arguments. Re-admission is what a 0.3.0 request does not
+    // need, and an exception there would otherwise escape to the web server's
+    // generic 400 answer.
+    const admission: PeerAdmissionLike = isPeerLike(admittedPeer)
+      ? { peer: admittedPeer }
+      : connection.admit(req)
+    if ('rejection' in admission) {
+      // No body and no detail: an unauthenticated caller learns nothing.
+      sendText(res, admission.rejection, admission.rejection === 401 ? 'unauthorized' : 'forbidden')
+      return
+    }
+    if (admission.peer.principal.kind !== 'owner') {
+      sendText(res, 403, 'forbidden')
+      return
+    }
+    if ((req.method ?? 'GET').toUpperCase() !== 'GET') {
+      res.writeHead(405, { allow: 'GET', 'cache-control': 'no-store' })
+      res.end()
+      return
+    }
     const account = await options.account()
     sendJson(res, 200, {
       ok: true,
@@ -112,13 +150,20 @@ async function handleAccount(
       },
     })
   } catch (error) {
-    // The balance is unchanged by a failed read, so the page shows the failure
-    // and keeps its last known value rather than inventing a zero.
+    // Nothing on this route may throw into the web server: its catch-all
+    // answers a bare 400 that names neither the plugin nor the cause. Every
+    // failure becomes a JSON answer the page can describe.
+    const message = error instanceof Error ? error.message : String(error)
+    options.warn?.(`mojie: account route failed: ${message}`)
+    if ((res as { headersSent?: boolean }).headersSent === true) {
+      (res as { destroy?: () => void }).destroy?.()
+      return
+    }
     sendJson(res, 502, {
       ok: false,
       error: {
         code: errorCode(error),
-        message: error instanceof Error ? error.message : String(error),
+        message,
       },
     })
   }

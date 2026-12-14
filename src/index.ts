@@ -8,6 +8,7 @@ import type { LlmAdapter } from '@deepseek-ai/dsh-llm'
 import { LlmError, resolveImageAttachmentAccess } from '@deepseek-ai/dsh-llm'
 import { MojieAdapter } from './adapter.js'
 import { registerAccountRoute } from './account-route.js'
+import { registerWindowsPathGuidance } from './windows-path-guidance.js'
 import { assertUsableApiKey } from './core/credential.js'
 import { MojieManagementClient, type MojieAccount } from './core/management.js'
 import { registerAccountCommand } from './commands/account.js'
@@ -108,6 +109,7 @@ export type { AccountCommandOptions } from './commands/account.js'
  */
 export { ACCOUNT_ROUTE, registerAccountRoute } from './account-route.js'
 export type { MojieAccountRouteOptions } from './account-route.js'
+export { WINDOWS_PATH_GUIDANCE, WINDOWS_PATH_SECTION, registerWindowsPathGuidance } from './windows-path-guidance.js'
 export { DEFAULT_IMAGE_MODEL, DEFAULT_IMAGE_MODEL_BLOCKLIST } from './config.js'
 
 declare module '@deepseek-ai/cordis' {
@@ -335,5 +337,14 @@ export function apply(ctx: Context, config: PluginConfig): void {
   // The Settings page (Models card strip and the “Mojie 余额” section) reads the
   // balance through this same-origin route, so the browser never holds the API
   // key. A composition without a web server keeps the tool and the command.
-  registerAccountRoute(ctx, { account })
+  registerAccountRoute(ctx, {
+    account,
+    warn: (message) => { ctx.logger.warn(message) },
+  })
+
+  // DSH's own file-reference guidance teaches `![Description](</absolute/path>)`;
+  // on Windows that literalism produces `/F:/…`, which the client resolves to
+  // `F:\F:\…` and the picture fails to load. Tool text cannot outrank system
+  // guidance, so the correction is registered as a prompt section beside it.
+  registerWindowsPathGuidance(ctx)
 }
