@@ -46,7 +46,11 @@ export interface Config {
   apiKeyEnv: Volatile<string>
   /** Site root used to build `/v1/models` and `/v1/Responses`. */
   baseURL: Volatile<string>
-  /** Advisory model metadata and overrides. */
+  /**
+   * Explicit model catalog. A non-empty list is authoritative for the selector
+   * (discovery only enriches its metadata); an empty list inherits everything
+   * the live listing reports, as the Models card's default mode does.
+   */
   models: Volatile<MojieModelConfig[]>
   /**
    * Let the per-vendor thinking recommendation fill in when the listing publishes

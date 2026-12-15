@@ -6,7 +6,7 @@ import { createUserMessage, type ContentBlock, type ImageBlock } from '@deepseek
 import type { AttachmentStore } from '@deepseek-ai/dsh-attachment'
 import { DEFAULT_IMAGE_MODEL, type ResolvedConfig } from '../config.js'
 import { chooseImageModel, rememberImageModel } from '../media/model-memory.js'
-import { advancedParameterSummary, IMAGE_PARAMETER_DOC_URL, type AdvancedImageParameters } from '../media/parameters.js'
+import { imageModelSummary, IMAGE_PARAMETER_DOC_URL, type AdvancedImageParameters } from '../media/parameters.js'
 import { storeTask, taskText, toImageRef } from '../media/task-store.js'
 import { INPUT_CONCURRENCY, prepareImageBytes } from '../media/input-image.js'
 import type { MojieMediaClient, MojieMediaTask } from '../media/client.js'
@@ -306,11 +306,13 @@ function usage(config: ResolvedConfig): string {
     '  /image <描述> + 附带图片            编辑/融合：图片按上传顺序作为参考图提交',
     '  /image <描述> --model flux2-pro     本次换模型（--resolution 2K、--ratio 16:9 同理）',
     '  /image <描述> --quality high        高级参数（模型特定，可组合）：',
-    '      --thinking-level <minimal|low|medium|high>   --quality <auto|low|medium|high|max>',
+    '      --thinking-level <minimal|medium|high>       --quality <auto|low|medium|high|max>',
     '      --background <auto|transparent|opaque>       --width <px> --height <px>',
     '      --sequential <disabled|auto>',
     '      每个高级参数只对文档列出的模型有效，传给其他模型会直接报错（不会白建任务）。',
     `      参数与适用模型：${IMAGE_PARAMETER_DOC_URL}`,
+    '  分辨率 --resolution：1K / 2K / 4K，支持 8K 的模型可传 8K',
+    '  比例 --ratio：1:1 / 2:3 / 3:2 / 3:4 / 4:3 / 4:5 / 5:4 / 9:16 / 16:9 / 21:9 / 1:4 / 4:1 / 1:8 / 8:1（按模型支持）',
     '  /image models                       列出可用模型',
     '  /image model <id>                   切换默认模型（同时写入设置，等于设置页输入框）',
     '  /image model auto                   恢复内置默认',
@@ -326,7 +328,7 @@ async function describeModels(options: ImageCommandOptions, current: string, sig
   const models = await (await options.media()).listModels(signal)
   if (models.length === 0) return '这个 API key 当前没有可用的图片模型。'
   const lines = models.map((model) => {
-    const summary = advancedParameterSummary(model)
+    const summary = imageModelSummary(model)
     return `${model === current ? '*' : ' '} ${model}${summary.length === 0 ? '' : ` — ${summary}`}`
   })
   return [`Mojie 图片模型（${models.length}，* 为当前默认）：`, ...lines, '', '切换：/image model <id>'].join('\n')
@@ -517,4 +519,3 @@ function delay(ms: number, signal: AbortSignal): Promise<void> {
     signal.addEventListener('abort', onAbort, { once: true })
   })
 }
-

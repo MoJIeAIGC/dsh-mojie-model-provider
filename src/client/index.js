@@ -577,7 +577,15 @@ function MojieProviderCard(props) {
   }
 
   const removeRow = (index) => {
-    replaceRows(editableRows().filter((_row, at) => at !== index))
+    const rows = editableRows()
+    if (rows.length <= 1) {
+      // An empty custom list would fall back to the inherited catalog, which
+      // would resurrect every model the user just removed. Keep one row and
+      // point at the explicit way back to automatic discovery.
+      setStatus('模型目录至少保留一个模型；如需自动跟随主站清单，请点「恢复默认模型」。')
+      return
+    }
+    replaceRows(rows.filter((_row, at) => at !== index))
     setExpandedRows((current) => {
       const next = new Set()
       for (const at of current) {
@@ -719,7 +727,10 @@ function MojieProviderCard(props) {
       } else if (!await form.set('baseURL', base)) {
         throw new Error('Host 拒绝写入 baseURL。')
       }
-      if (modelsMode === 'custom' && displayRows.length > 0) {
+      if (modelsMode === 'custom') {
+        if (displayRows.length === 0) {
+          throw new Error('模型目录至少保留一个模型；如需自动跟随主站清单，请点「恢复默认模型」。')
+        }
         if (!await form.set('models', displayRows.map(modelConfigFromRow))) throw new Error('Host 拒绝写入 models。')
       } else if (!await form.unset('models')) {
         throw new Error('Host 拒绝清除 models。')

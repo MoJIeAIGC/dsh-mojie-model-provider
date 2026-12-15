@@ -5,7 +5,7 @@ import type { ResolvedConfig } from '../config.js'
 import { chooseImageModel } from '../media/model-memory.js'
 import { resolveInputImages } from '../media/input-image.js'
 import { renderTask, storeTask, type StoredTask } from '../media/task-store.js'
-import { advancedParameterSummary, IMAGE_PARAMETER_DOC_URL, type AdvancedImageParameters } from '../media/parameters.js'
+import { imageModelSummary, IMAGE_PARAMETER_DOC_URL, type AdvancedImageParameters } from '../media/parameters.js'
 import type { MojieMediaClient, MojieMediaTask } from '../media/client.js'
 
 /**
@@ -87,6 +87,12 @@ const MODELS_VALUE = {
   },
 }
 
+/** Resolution tiers offered to the model, with the per-model caveat kept explicit. */
+const RESOLUTION_CHOICES = '"1K" / "2K" / "4K", plus "8K" on models that support it; not every model accepts every tier'
+
+/** Aspect ratios offered to the model; the accepted set still depends on the model. */
+const ASPECT_RATIO_CHOICES = '1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9, 1:4, 4:1, 1:8, and 8:1'
+
 /**
  * Model-specific advanced parameters, shared by both image tools.
  *
@@ -99,8 +105,8 @@ const MODELS_VALUE = {
 const ADVANCED_PARAMETER_SCHEMA = {
   thinking_level: {
     type: 'string',
-    enum: ['minimal', 'low', 'medium', 'high'],
-    description: 'Model-specific deliberation budget: `minimal` / `low` / `medium` / `high`. Only the image models the vendor documents for `thinking_level` accept it — sending it with any other model rejects the call, so confirm the model with mojie_list_image_models first. Omit to use the provider default. Parameter reference: ' + IMAGE_PARAMETER_DOC_URL,
+    enum: ['minimal', 'medium', 'high'],
+    description: 'Model-specific deliberation budget: `minimal` / `medium` / `high` (`low` is not supported). Only the image models the vendor documents for `thinking_level` accept it — sending it with any other model rejects the call, so confirm the model with mojie_list_image_models first. Omit to leave it empty and keep the provider default. Parameter reference: ' + IMAGE_PARAMETER_DOC_URL,
   },
   quality: {
     type: 'string',
@@ -171,7 +177,7 @@ type TaskValue = StoredTask
 export function registerImageTools(ctx: Context, options: MojieImageToolOptions): void {
   ctx.tools.register(defineTool({
     name: 'mojie_list_image_models',
-    description: 'List the Mojie image-generation models this key can call, with the advanced parameters each one accepts. Call this only when the user asks for a specific image model, when the default fails, or when a call needs an advanced parameter (quality, thinking_level, background, width/height, sequential_image_generation) and you must confirm the chosen model supports it. A loose name (for example "image 2.5") must be resolved here to one exact id, and when several models match you must ask the user which one. When the user does not name a model, omit the `model` parameter on the image tools so the deployment default applies.',
+    description: 'List the Mojie image-generation models this key can call, with the advanced parameters and confirmed resolution/aspect-ratio options each one accepts. Call this only when the user asks for a specific image model, when the default fails, or when a call needs an advanced parameter (quality, thinking_level, background, width/height, sequential_image_generation) or a model-specific resolution/ratio and you must confirm the chosen model supports it. A loose name (for example "image 2.5") must be resolved here to one exact id, and when several models match you must ask the user which one. When the user does not name a model, omit the `model` parameter on the image tools so the deployment default applies.',
     parameters: {},
     output: {
       schema: MODELS_VALUE,
@@ -180,7 +186,7 @@ export function registerImageTools(ctx: Context, options: MojieImageToolOptions)
         text: value.models.length === 0
           ? 'No image models are available for this API key.'
           : `Mojie image models (${value.models.length}):\n${value.models.map((model) => {
-            const summary = advancedParameterSummary(model)
+            const summary = imageModelSummary(model)
             return `- ${model}${summary.length === 0 ? '' : ` — ${summary}`}`
           }).join('\n')}`,
       }],
@@ -207,11 +213,11 @@ export function registerImageTools(ctx: Context, options: MojieImageToolOptions)
       },
       resolution: {
         type: 'string',
-        description: 'Provider resolution selection; available options are "1K, 2K, 4K". Unless the user requires otherwise, default to 2K resolution.',
+        description: `Provider resolution selection: ${RESOLUTION_CHOICES}. Unless the user requires otherwise, default to 2K resolution.`,
       },
       aspect_ratio: {
         type: 'string',
-        description: 'Provider aspect ratio options include highly flexible choices: 1:1, 1:4, 4:1, 3:4, 4:3, 9:16, 16:9, and 21:9. For more aspect ratio support, please refer to https://www.mojieaigc.com/docs/84c92eb8-f0c1-4e66-935f-96d3a73715c6',
+        description: `Provider aspect ratio options include ${ASPECT_RATIO_CHOICES}; which ratios a model accepts varies. For more aspect ratio support, please refer to https://www.mojieaigc.com/docs/84c92eb8-f0c1-4e66-935f-96d3a73715c6`,
       },
       ...ADVANCED_PARAMETER_SCHEMA,
     },
@@ -258,11 +264,11 @@ export function registerImageTools(ctx: Context, options: MojieImageToolOptions)
       },
       resolution: {
         type: 'string',
-        description: 'Provider resolution: options are "1K, 2K, 4K". By default, use a resolution comparable to that of the input image.',
+        description: `Provider resolution selection: ${RESOLUTION_CHOICES}. By default, use a resolution comparable to that of the input image.`,
       },
       aspect_ratio: {
         type: 'string',
-        description: 'Provider aspect ratio options include highly flexible choices: 1:1, 1:4, 4:1, 3:4, 4:3, 9:16, 16:9, and 21:9. For more aspect ratio support, please refer to https://www.mojieaigc.com/docs/84c92eb8-f0c1-4e66-935f-96d3a73715c6',
+        description: `Provider aspect ratio options include ${ASPECT_RATIO_CHOICES}; which ratios a model accepts varies. For more aspect ratio support, please refer to https://www.mojieaigc.com/docs/84c92eb8-f0c1-4e66-935f-96d3a73715c6`,
       },
       ...ADVANCED_PARAMETER_SCHEMA,
     },

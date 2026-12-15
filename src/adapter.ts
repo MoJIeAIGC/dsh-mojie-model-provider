@@ -81,6 +81,8 @@ export class MojieAdapter extends LlmAdapter {
     const config = this.dependencies.config()
     const apiKey = await this.dependencies.resolveApiKey(config.apiKeyEnv)
     const discovered = await this.loadCatalog(config, apiKey, false)
+    // A non-empty configured list is the user's explicit catalog, so deleted
+    // models stay deleted even though discovery still lists them upstream.
     return mergeCatalog(provider, config.models, discovered)
   }
 

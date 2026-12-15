@@ -101,7 +101,8 @@ export class MojieService extends Service {
   }
 
   /**
-   * Merged advisory catalog: explicit configuration first, then live discovery.
+   * Selector catalog: the explicit `models` list when non-empty (enriched with
+   * live discovery metadata), otherwise everything live discovery reports.
    * @param signal - optional cancellation.
    * @returns model entries for selectors and diagnostics.
    */

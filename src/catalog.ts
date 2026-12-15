@@ -234,8 +234,13 @@ export function mergeResolvedModelInfo(
 }
 
 /**
- * Merge configured and discovered models into one advisory catalog.
- * Configured entries override the same ids from discovery; discovery still contributes additional ids.
+ * Build the selector catalog from explicit configuration and live discovery.
+ *
+ * A non-empty `models` list is the user's explicit catalog: it is authoritative,
+ * so a model deleted in Settings disappears from the selector instead of being
+ * appended back by discovery. Discovery only enriches those entries with live
+ * metadata (name, capacity, modalities). With no explicit list, the selector
+ * inherits every model discovery reports.
  *
  * The result is ordered by display name (then id, numbers compared as numbers),
  * so the composer lists every vendor's models together and in alphabetical
@@ -243,7 +248,7 @@ export function mergeResolvedModelInfo(
  * @param provider - route id.
  * @param configured - explicit config entries.
  * @param discovered - remote discovery entries.
- * @returns merged catalog in selector display order.
+ * @returns selector catalog in display order.
  */
 export function mergeCatalog(
   provider: string,
@@ -251,16 +256,10 @@ export function mergeCatalog(
   discovered: readonly LlmDiscoveredModel[],
 ): LlmModelInfo[] {
   const discoveredMap = new Map(discovered.map((model) => [model.id, model]))
-  const result: LlmModelInfo[] = []
-  const seen = new Set<string>()
-  for (const model of configured) {
-    result.push(mergeModelInfo(provider, model.id, model, discoveredMap.get(model.id)))
-    seen.add(model.id)
+  if (configured.length > 0) {
+    return sortModelOrder(configured.map((model) => (
+      mergeModelInfo(provider, model.id, model, discoveredMap.get(model.id))
+    )))
   }
-  for (const model of discovered) {
-    if (seen.has(model.id)) continue
-    result.push(mergeModelInfo(provider, model.id, undefined, model))
-    seen.add(model.id)
-  }
-  return sortModelOrder(result)
+  return sortModelOrder(discovered.map((model) => mergeModelInfo(provider, model.id, undefined, model)))
 }

@@ -54,9 +54,56 @@ interface StringParameterRule {
 
 const QUALITY_CORE = ['auto', 'low', 'medium', 'high'] as const
 const QUALITY_EXTENDED = ['auto', 'low', 'medium', 'high', 'max'] as const
-const THINKING_LEVELS = ['minimal', 'low', 'medium', 'high'] as const
+// The Nanobanana family does not support `low`; omitting the field leaves the
+// provider default in place (empty).
+const THINKING_LEVELS = ['minimal', 'medium', 'high'] as const
 const BACKGROUNDS = ['auto', 'transparent', 'opaque'] as const
 const SEQUENTIAL = ['disabled', 'auto'] as const
+
+/** Resolution tiers the image gateway understands; which tier a model accepts varies. */
+export const IMAGE_RESOLUTION_OPTIONS = ['1K', '2K', '4K', '8K'] as const
+
+/** Aspect ratios the image gateway understands; which ratios a model accepts varies. */
+export const IMAGE_ASPECT_RATIO_OPTIONS = [
+  '1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4',
+  '9:16', '16:9', '21:9', '1:4', '4:1', '1:8', '8:1',
+] as const
+
+/** The Nanobanana-pro accepts the core ratios without the 1:4/4:1/1:8/8:1 extensions. */
+const NANOBANANA_PRO_ASPECT_RATIOS = [
+  '1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9',
+] as const
+
+/** Confirmed common-parameter options for one image model. */
+export interface ImageModelCapabilities {
+  /** Accepted `resolution` values. */
+  readonly resolutions?: readonly string[]
+  /** Accepted `aspect_ratio` values. */
+  readonly aspectRatios?: readonly string[]
+}
+
+/**
+ * Model-specific common-parameter options the vendor has confirmed.
+ *
+ * The public parameter set works on every image model, but the accepted
+ * resolution tiers and aspect ratios vary by model. Only confirmed lists are
+ * recorded here; a missing entry means "not recorded", not "no support".
+ */
+const MODEL_CAPABILITIES: Readonly<Record<string, ImageModelCapabilities>> = {
+  mojienanobananapro: {
+    aspectRatios: NANOBANANA_PRO_ASPECT_RATIOS,
+  },
+  mojienanobanana2: {
+    aspectRatios: IMAGE_ASPECT_RATIO_OPTIONS,
+  },
+  mojienanobanana21: {
+    aspectRatios: IMAGE_ASPECT_RATIO_OPTIONS,
+  },
+  mojienanobanana3: {
+    resolutions: IMAGE_RESOLUTION_OPTIONS,
+    aspectRatios: IMAGE_ASPECT_RATIO_OPTIONS,
+  },
+}
 
 /** Smallest accepted custom side, in pixels. */
 const MIN_SIDE = 16
@@ -78,7 +125,7 @@ const STRING_RULES: readonly StringParameterRule[] = [
     values: (model) => model.startsWith('mojienanobanana2') || model.startsWith('mojienanobananapro')
       ? THINKING_LEVELS
       : undefined,
-    models: 'Mojie-Nanobanana-2 / Mojie-Nanobanana-pro',
+    models: 'Mojie-Nanobanana-2 / mojie-nanobanana-2-1 / Mojie-Nanobanana-pro',
   },
   {
     property: 'quality',
@@ -92,8 +139,10 @@ const STRING_RULES: readonly StringParameterRule[] = [
   {
     property: 'background',
     wire: 'background',
-    values: (model) => model.startsWith('mojieimage25') ? BACKGROUNDS : undefined,
-    models: 'mojie-image-2-5-sunburst / mojie-image-2-5-flare',
+    values: (model) => model.startsWith('mojieimage25') || model.startsWith('mojieimage26flare')
+      ? BACKGROUNDS
+      : undefined,
+    models: 'mojie-image-2-5-sunburst / mojie-image-2-5-flare / mojie-image-2-6-flare',
   },
   {
     property: 'sequentialImageGeneration',
@@ -114,6 +163,15 @@ const STRING_RULES: readonly StringParameterRule[] = [
  */
 export function normalizeImageModelId(model: string): string {
   return model.trim().toLowerCase().replace(/\.0+$/u, '').replace(/[\s_-]+/gu, '')
+}
+
+/**
+ * Read the confirmed common-parameter options for one image model.
+ * @param model - model id as configured or returned by `/v1/media/models`.
+ * @returns confirmed resolution/aspect-ratio lists, or undefined when unrecorded.
+ */
+export function imageModelCapabilities(model: string): ImageModelCapabilities | undefined {
+  return MODEL_CAPABILITIES[normalizeImageModelId(model)]
 }
 
 /** Whether this model accepts an explicit `width` / `height`. */
@@ -137,6 +195,29 @@ export function advancedParameterSummary(model: string): string {
     if (values !== undefined) parts.push(`${rule.wire}: ${values.join('/')}`)
   }
   if (supportsCustomSize(id)) parts.push(`width/height: ${MIN_SIDE}-${MAX_SIDE}px`)
+  return parts.join(', ')
+}
+
+/**
+ * One-line description of every model-specific option known for an image model:
+ * its advanced pass-through parameters and its confirmed resolution/ratio lists.
+ *
+ * Used by the model listings so a caller can see the full documented option
+ * domain before building a call; an empty string means nothing is recorded.
+ * @param model - model id.
+ * @returns comma-free summary such as ``resolution: 1K/2K/4K/8K``.
+ */
+export function imageModelSummary(model: string): string {
+  const parts: string[] = []
+  const advanced = advancedParameterSummary(model)
+  if (advanced.length > 0) parts.push(advanced)
+  const capabilities = imageModelCapabilities(model)
+  if (capabilities?.resolutions !== undefined) {
+    parts.push(`resolution: ${capabilities.resolutions.join('/')}`)
+  }
+  if (capabilities?.aspectRatios !== undefined) {
+    parts.push(`aspect_ratio: ${capabilities.aspectRatios.join('/')}`)
+  }
   return parts.join(', ')
 }
 
