@@ -140,6 +140,18 @@ export const inject = ['llm']
  */
 export const PROVIDER_ROUTES = ['mojie']
 
+/**
+ * Volatile settings that shape the provider's advertised model catalog or its
+ * display metadata. A settings write updates these references in place, so the
+ * adapter's model list changes without the plugin being remounted.
+ */
+const MODEL_CATALOG_CONFIG_FIELDS: ReadonlySet<string> = new Set([
+  'apiKeyEnv',
+  'baseURL',
+  'models',
+  'reasoningDefaults',
+])
+
 /** Credential seam owned by the host; the Models page writes keys through it. */
 interface CredentialsService {
   resolve(ref: string): Promise<{ value: string } | undefined>
@@ -264,6 +276,18 @@ export function apply(ctx: Context, config: PluginConfig): void {
     return discoverDraftModels(current, { ...request, apiKey }, signal)
   })
   ctx.effect(() => ctx.llm.registerAdapter([...PROVIDER_ROUTES], adapter))
+  // Settings writes commit volatile fields in place instead of remounting the
+  // plugin. The model picker caches the advertised catalog and relies on
+  // `llm/models-updated` to invalidate it, so announce every write that changes
+  // which models this provider advertises or how they are displayed.
+  const onVolatileUpdate = ctx.on.bind(ctx) as unknown as (
+    event: 'loader/volatile-update',
+    listener: (paths: readonly (readonly string[])[]) => void,
+  ) => () => void
+  ctx.effect(() => onVolatileUpdate('loader/volatile-update', (paths) => {
+    if (!paths.some((path) => MODEL_CATALOG_CONFIG_FIELDS.has(path[0] ?? ''))) return
+    ctx.emit('llm/models-updated', PROVIDER_ROUTES[0]!)
+  }), 'mojie: model catalog notifications')
 
   // Native image generation. These registrations are optional services: the
   // provider route keeps working in compositions without a tool registry, a

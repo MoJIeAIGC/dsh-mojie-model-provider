@@ -55,6 +55,7 @@ import {
   TrashIcon,
 } from './native-ui.js'
 import { registerMojieToolViews } from './toolview.js'
+import { remoteService } from './remote.js'
 import { createUpdateStore } from './update-check.js'
 import { MojieUpdateHint, MojieUpdateToast } from './update-notice.js'
 import { MojieAccountStrip, registerMojieAccountSection, readMojieAccount } from './account.js'
@@ -72,7 +73,7 @@ const MEDIA_DISCOVERY_API = 'mojie-media-models'
 const IMAGE_MODEL_LIST_ID = 'mojie-image-model-options'
 
 /** Cordis services this browser plugin needs before it applies. */
-export const inject = ['slots', 'configForms', 'remote', 'remote.credentials', 'remote.llm']
+export const inject = ['slots', 'configForms', 'remote']
 
 /** Vendor family labels used by the auto-filled thinking hint. */
 const VENDOR_LABELS = {
@@ -470,7 +471,7 @@ function MojieProviderCard(props) {
   const loadChatModels = async ({ baseURL: base, apiKey: key, report = false }) => {
     setCatalogLoading(true)
     try {
-      const response = await props.mojie.ctx.remote.llm.discoverModels(NS, {
+      const response = await remoteService(props.mojie.ctx, 'llm').discoverModels(NS, {
         provider: NS,
         ...(base === undefined || base === '' ? {} : { baseURL: base }),
         ...(key === undefined || key === '' ? {} : { apiKey: key }),
@@ -524,7 +525,7 @@ function MojieProviderCard(props) {
     try {
       const base = baseURL.trim()
       validateBaseURL(base)
-      const response = await props.mojie.ctx.remote.llm.discoverModels(NS, {
+      const response = await remoteService(props.mojie.ctx, 'llm').discoverModels(NS, {
         provider: NS,
         api: MEDIA_DISCOVERY_API,
         ...(base === '' ? {} : { baseURL: base }),
@@ -742,7 +743,7 @@ function MojieProviderCard(props) {
         throw new Error('Host 拒绝写入 imageDefaultModel。')
       }
       if (apiKey.trim().length > 0) {
-        const stored = await props.mojie.ctx.remote.credentials.set(ref, apiKey.trim())
+        const stored = await remoteService(props.mojie.ctx, 'credentials').set(ref, apiKey.trim())
         if (!stored.ok) throw new Error(stored.error?.message ?? 'Host 拒绝保存凭据。')
         setApiKey('')
         setKeyRevealed(false)

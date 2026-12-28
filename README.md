@@ -31,6 +31,8 @@
 
 更新版本兼容至deepseek-harness V0.3.0-rc.1
 
+新增对dshV0.4.0的版本支持，修复了部分bug
+
 ```powershell
 dsh --version
 ```

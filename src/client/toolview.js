@@ -17,6 +17,7 @@
  */
 
 import { createElement as h, useEffect, useMemo, useState } from 'react'
+import { remoteService } from './remote.js'
 
 /** Wire tool name -> collapsed-row title. Registration iterates these keys. */
 const TOOL_TITLES = {
@@ -226,14 +227,40 @@ function createWorkspaceLoader(ctx) {
 
 /** One `readBytes` round-trip through the Session filesystem. */
 async function readWorkspaceBytes(ctx, sessionId, path) {
-  const remote = typeof ctx.get === 'function' ? ctx.get('remote.workspaceFiles') : undefined
-  const workspaceFiles = remote ?? ctx.remote?.workspaceFiles
-  if (workspaceFiles === undefined) throw new Error('workspace file reads are unavailable')
-  const result = await workspaceFiles.readBytes(sessionId, path, {})
+  const workspaceFiles = remoteService(ctx, 'workspaceFiles')
+  const result = await readWorkspaceFileBytes(workspaceFiles, sessionId, path)
   if (!result?.ok) throw new Error(result?.error?.message ?? 'workspace file read failed')
   const data = result.value?.data
-  if (!(data instanceof Uint8Array)) throw new Error('workspace file read returned no bytes')
-  return { data, mediaType: mediaTypeFor(path) }
+  const bytes = data instanceof Uint8Array
+    ? data
+    : Array.isArray(data) ? Uint8Array.from(data) : undefined
+  if (bytes === undefined) throw new Error('workspace file read returned no bytes')
+  return { data: bytes, mediaType: mediaTypeFor(path) }
+}
+
+/**
+ * Read one workspace file through either `workspaceFiles.readBytes` generation.
+ *
+ * DSH 0.4 takes an explicit `WorkspaceLocation` ({ path, hostId? }) as its second
+ * argument; older hosts take the path string directly. Try the 0.4 signature
+ * first and fall back only when that call is refused, keeping the 0.4 failure
+ * when neither generation accepts the request.
+ */
+async function readWorkspaceFileBytes(workspaceFiles, sessionId, path) {
+  let modern
+  try {
+    modern = await workspaceFiles.readBytes(sessionId, { path }, {})
+  } catch (error) {
+    modern = { ok: false, error }
+  }
+  if (modern?.ok) return modern
+  let legacy
+  try {
+    legacy = await workspaceFiles.readBytes(sessionId, path, {})
+  } catch (error) {
+    legacy = { ok: false, error }
+  }
+  return legacy?.ok ? legacy : modern
 }
 
 /**
